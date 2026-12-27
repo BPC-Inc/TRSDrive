@@ -1,0 +1,5 @@
+__pycache__/
+# ROMs and system disks belong to others
+*.rom
+*.dsk
+tests/out/

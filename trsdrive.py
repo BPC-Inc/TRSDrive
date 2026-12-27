@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""TRSDrive: a folder of this computer, such as one in Google Drive, for a TRS-80 with TRS-IO.
+
+  python trsdrive.py setup FOLDER    choose the folder (once)
+  python trsdrive.py                 run
+
+On the TRS-80, GET.BAS fetches files from the folder and PUT.BAS sends files to it.
+Needs Python 3.8 or later and nothing else.
+"""
+import ipaddress
+import json
+import os
+import re
+import socket
+import socketserver
+import stat
+import sys
+import threading
+import time
+import unicodedata
+
+# How the TRS-80 and this program talk: one TCP connection for each request, which is a
+# line that ends with a carriage return.
+#
+# GET.BAS sends "@L1" for the first page of the list, or "@GPANEL/BAS" for a file. The answer
+# starts with 8 characters. "+", 2 digits for how many files are on the page and 2 for how many
+# pages there are, then ROW characters for each file: its name for the TRS-80 in the first 12.
+# Or "+" and 7 digits for the length of the file that follows. Or "-", and what went wrong.
+#
+# PUT.BAS asks "@EPANEL/BAS" whether that file is there: "+" and 7 digits, 0 or 1. Then it sends
+# "@PPANEL/BAS 5256", gets "+0000000", sends that many characters, and gets "+0000000" again.
+#
+# It only touches what is right in that folder, and never destroys anything: a file that is replaced
+# goes to the folder OLD in it.
+
+PORT = 8089
+CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
+PAGE, ROW = 11, 58
+BIGGEST = 2_000_000
+# These are never text, whatever they look like
+BINARY = {"CMD", "CIM", "BIN", "ROM", "DSK", "DMK", "JV1", "JV3", "HDV", "CAS", "SYS", "OV1"}
+OLD = "Replaced"          # the subfolder for files that were replaced
+# What Windows keeps for itself
+RESERVED = {"CON", "PRN", "AUX", "NUL"} | {port + str(n) for port in ("COM", "LPT") for n in range(10)}
+# Google's own documents, which are only links on a computer, and what else isn't for a TRS-80
+SKIPPED = (".gdoc", ".gsheet", ".gslides", ".gform", ".gdraw", ".gmap", ".gsite", ".tmp", ".ini", ".lnk")
+
+
+class Problem(Exception):
+    """Something to tell the person at the TRS-80."""
+
+
+def plain(text):
+    """Text as a Model I can show it: capitals and no accents."""
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return "".join(c for c in text.upper() if " " <= c <= "Z").strip()
+
+
+def dos_name(name, taken):
+    """What a file can be called on a TRS-80: PANEL/BAS. Gives each its own."""
+    base, dot, extension = name.rpartition(".")
+    if not dot:
+        base, extension = name, ""
+    base = re.sub("[^A-Z0-9]", "", plain(base)).lstrip("0123456789") or "FILE"
+    extension = re.sub("[^A-Z0-9]", "", plain(extension)).lstrip("0123456789")[:3]
+    extension = "/" + extension if extension else ""
+    result, n = base[:8] + extension, 1
+    while result in taken:
+        n += 1
+        result = base[:8 - len(str(n))] + str(n) + extension
+    return result
+
+
+def for_trs80(name, data):
+    """Text gets line ends and characters that a TRS-80 knows. Anything else stays as it is."""
+    if name.rpartition("/")[2] in BINARY and "/" in name:
+        return data
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data
+    if re.search("[\x00-\x08\x0b\x0e-\x19\x1b-\x1f\x7f]", text):
+        return data
+    text = text.replace("\r\n", "\r").replace("\n", "\r")
+    for curly, straight in (("\u2018\u2019", "'"), ("\u201c\u201d", '"'), ("\u2013\u2014", "-"), ("\xa0", " ")):
+        for character in curly:
+            text = text.replace(character, straight)
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in text if not unicodedata.combining(c)).encode("ascii", "replace")
+
+
+def for_pc(name, data):
+    """The other way around. for_trs80 makes exactly the same of it again."""
+    if name.rpartition("/")[2] in BINARY and "/" in name:
+        return data
+    if b"\r" not in data or re.search(rb"[^\t\x0c\r\x1a -~]", data):
+        return data
+    return data.replace(b"\r", b"\r\n")
+
+
+class Files:
+    def __init__(self, folder):
+        self.folder = folder
+        self.lock = threading.Lock()
+
+    def all(self):
+        """Every file by its TRS-80 name: the path, the size and when it was changed."""
+        if not self.folder:
+            raise Problem("NO FOLDER IS SET UP. RUN SETUP.")
+        found = {}
+        try:
+            for name in sorted(os.listdir(self.folder), key=lambda name: (name.lower(), name)):
+                path = os.path.join(self.folder, name)
+                if name.startswith((".", "~")) or name.lower().endswith(SKIPPED):
+                    continue
+                try:
+                    about = os.lstat(path)
+                except OSError: # it's gone already
+                    continue
+                if stat.S_ISREG(about.st_mode): # no folders, and no links to somewhere else
+                    found[dos_name(name, found)] = (path, about.st_size, about.st_mtime)
+        except OSError:
+            raise Problem("I CAN'T OPEN THE FOLDER. IS GOOGLE DRIVE RUNNING?")
+        return found
+
+    def serve(self, line, stream, out):
+        """Answers a line. For a file that is sent, reads that from the stream."""
+        try:
+            if line[1:2] != "P":
+                return out.write(self.answer(line))
+            name, size = self.check(line[2:])
+            out.write(b"+0000000")
+            data = stream.read(size)
+            if len(data) != size:
+                raise Problem("IT DIDN'T ALL GET HERE, SO IT ISN'T SAVED.")
+            with self.lock:
+                self.put(name, data)
+            out.write(b"+0000000")
+        except Problem as problem:
+            out.write(b"-       " + str(problem).encode("ascii", "replace"))
+
+    def check(self, text):
+        """The name and the size of a file to come, if it's allowed."""
+        name, _, size = text.strip().upper().partition(" ")
+        if not re.fullmatch("[A-Z][A-Z0-9]{0,7}(/[A-Z][A-Z0-9]{0,2})?", name) or name.partition("/")[0] in RESERVED:
+            raise Problem("I CAN'T USE THAT NAME.")
+        if not re.fullmatch("[0-9]{1,7}", size.strip()) or not 0 < int(size) <= BIGGEST:
+            raise Problem(f"{name} IS TOO BIG.")
+        self.all() # is the folder there?
+        return name, int(size)
+
+    def put(self, name, data):
+        data = for_pc(name, data)
+        there = self.all().get(name)
+        path = there[0] if there else os.path.join(self.folder, name.replace("/", "."))
+        try:
+            if there:
+                with open(path, "rb") as file:
+                    if file.read() == data: # nothing to do
+                        return
+                old = os.path.join(self.folder, OLD)
+                os.makedirs(old, exist_ok=True)
+                base, extension = os.path.splitext(os.path.basename(path))
+                stamp, n = time.strftime("%Y-%m-%d %H%M%S"), 1
+                while os.path.exists(kept := os.path.join(old, f"{base} {stamp}{'-' + str(n) if n > 1 else ''}{extension}")):
+                    n += 1
+                os.rename(path, kept)
+            with open(path, "xb") as file:
+                file.write(data)
+        except OSError as error:
+            raise Problem("I CAN'T SAVE IT: " + plain(error.strerror or "")[:60])
+
+    def answer(self, line):
+        try:
+            if line[1:2] == "E":
+                return b"+%07d" % (line[2:].strip().upper() in self.all())
+            if line[1:2] == "L":
+                return self.list(line[2:])
+            if line[1:2] == "G":
+                return self.get(line[2:].strip().upper())
+            raise Problem("I DON'T KNOW THAT.")
+        except Problem as problem:
+            return b"-       " + str(problem).encode("ascii", "replace")
+
+    def list(self, page):
+        # The newest first: that's most likely the one that was just put there
+        found = sorted(self.all().items(), key=lambda item: -item[1][2])
+        if not found:
+            raise Problem("THE FOLDER IS EMPTY.")
+        pages = min(99, (len(found) + PAGE - 1) // PAGE)
+        page = max(1, min(int(page) if page.isdecimal() else 1, pages))
+        rows = []
+        for name, (path, size, changed) in found[(page - 1) * PAGE:page * PAGE]:
+            when = time.strftime("%m/%d/%y", time.localtime(changed))
+            row = f"{name:<12} {size:>8} {when}  {plain(os.path.basename(path))}"
+            rows.append(row[:ROW].ljust(ROW))
+        return (f"+{len(rows):02}{pages:02}   " + "".join(rows)).encode("ascii")
+
+    def get(self, name):
+        found = self.all()
+        if name not in found:
+            raise Problem(f"{name[:12]} ISN'T THERE ANY MORE.")
+        path, size, _ = found[name]
+        if size > BIGGEST:
+            raise Problem(f"{name} IS TOO BIG.")
+        try:
+            with open(path, "rb") as file:
+                data = for_trs80(name, file.read(BIGGEST + 1))
+        except OSError:
+            raise Problem(f"I CAN'T READ {name}. TRY AGAIN.")
+        if not data:
+            raise Problem(f"{name} IS EMPTY.")
+        return b"+%07d" % len(data) + data
+
+
+class Handler(socketserver.StreamRequestHandler):
+    timeout = 30
+
+    def handle(self):
+        caller = self.client_address[0]
+        # Only this home's own network
+        if not ipaddress.ip_address(caller).is_private:
+            log(f"{caller} isn't on the home network: refused")
+            return
+        line = b""
+        try:
+            while len(line) < 200:
+                byte = self.rfile.read(1)
+                if byte in (b"", b"\r", b"\n"):
+                    break
+                line += byte
+            text = line.decode("ascii", "replace")
+            if text.startswith("@"):
+                self.server.files.serve(text, self.rfile, self.wfile)
+                log(f"{caller}: {text!r}")
+        except OSError as error:
+            log(f"{caller}: {error}")
+
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = os.name != "nt" # on Windows this would let two run at once
+    daemon_threads = True
+
+
+def log(message):
+    print(time.strftime("%H:%M:%S"), message, flush=True)
+
+
+def own_address():
+    """This computer's address on the home network. Nothing is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.168.0.1", 9))
+            return probe.getsockname()[0]
+        except OSError:
+            return "?"
+
+
+def read_config():
+    try:
+        with open(CONFIG, encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return {}
+
+
+def setup(folder):
+    folder = os.path.abspath(os.path.expanduser(folder))
+    if not os.path.isdir(folder):
+        sys.exit(f"There is no folder {folder}. Make it first.")
+    if os.path.dirname(folder) == folder or folder == os.path.expanduser("~"):
+        sys.exit("Everyone on the home network can use the files in it, so use a folder just for this.")
+    config = {**read_config(), "folder": folder}
+    with open(CONFIG, "w", encoding="utf-8") as file:
+        json.dump(config, file, indent=2)
+    names = Files(folder).all()
+    print(f"The TRS-80 can use the files in {folder}" + (": " + ", ".join(names) if names else ". It's empty now.")
+          + "\nNow run: python trsdrive.py")
+
+
+def main():
+    if sys.argv[1:2] == ["setup"] and len(sys.argv) == 3:
+        return setup(sys.argv[2])
+    folder = read_config().get("folder")
+    if sys.argv[1:] or not folder:
+        sys.exit(__doc__)
+    with Server(("", int(os.environ.get("TRSDRIVE_PORT", PORT))), Handler) as server:
+        server.files = Files(folder)
+        log(f"Ready, with {folder}")
+        log(f"In line 30 of GET.BAS and PUT.BAS, use {own_address()} (or LOCALHOST in an emulator on this computer).")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
