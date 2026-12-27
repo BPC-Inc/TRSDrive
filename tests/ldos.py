@@ -1,20 +1,29 @@
 """Runs GET.BAS and PUT.BAS under LDOS 5.3.1 in the emulator: fetches a file, sends it back and
 compares. Takes about a minute and leaves pictures of the screen in tests/out.
 
-  python tests/ldos.py EMULATOR ROM LDOS-DISK
+  python tests/ldos.py EMULATOR ROM LDOS-DISK [app]
 
 EMULATOR is sdltrs from TRS-IO-Emulator, ROM that of a Model III and
 LDOS-DISK the ld3-531.dsk from https://www.tim-mann.org/misosys.html. It works on a copy.
+With app, the window of the Windows app answers the TRS-80, instead of trsdrive.py alone.
+The TRS-80 programs get the address of this computer filled in, the way the app does it.
 Linux only. Needs Xvfb, xdotool, xclip and ImageMagick.
 """
 import os, random, shutil, subprocess, sys, time
 
-if len(sys.argv) != 4:
+app = sys.argv[4:] == ["app"]
+if len(sys.argv) != 4 and not app:
     sys.exit(__doc__)
-emulator, rom, disk = map(os.path.abspath, sys.argv[1:])
+emulator, rom, disk = map(os.path.abspath, sys.argv[1:4])
 here = os.path.dirname(os.path.abspath(__file__))
 top = os.path.dirname(here)
-out = os.path.join(here, "out")
+sys.path.insert(0, top)
+import trsdrive
+out = os.path.join(here, "out", "app" if app else "alone")
+SCREEN, PORT = (":98", "8098") if app else (":97", "8097") # so that both can run at once
+address = trsdrive.own_address()
+if address == "?":
+    address = "LOCALHOST"
 shutil.rmtree(out, ignore_errors=True)
 folder = os.path.join(out, "folder")
 os.makedirs(folder)
@@ -24,14 +33,14 @@ DATA = bytes(range(256)) + random.Random(1).randbytes(1500)
 with open(os.path.join(folder, "all bytes.bin"), "wb") as file:
     file.write(DATA)
 
-env = dict(os.environ, DISPLAY=":97", SDL_AUDIODRIVER="dummy", HOME=out,
-           TRSDRIVE_CONFIG=os.path.join(out, "config.json"), TRSDRIVE_PORT="8097")
+env = dict(os.environ, DISPLAY=SCREEN, SDL_AUDIODRIVER="dummy", HOME=out,
+           TRSDRIVE_CONFIG=os.path.join(out, "config.json"), TRSDRIVE_PORT=PORT)
 quiet = dict(env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 started = []
 
 
-def start(*command):
-    started.append(subprocess.Popen(command, cwd=out, **quiet))
+def start(*command, **more):
+    started.append(subprocess.Popen(command, cwd=out, **{**quiet, **more}))
 
 
 def key(name):
@@ -46,8 +55,8 @@ def enter(text, wait):
 
 
 def program(name):
-    with open(os.path.join(top, "trs80", name)) as file:
-        text = "NEW\n" + file.read().replace("P=8089", "P=8097")
+    text = trsdrive.programs(os.path.join(top, "trs80"), address)[name].decode().replace("\r", "\n")
+    text = "NEW\n" + text.replace("P=8089", "P=" + PORT)
     subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE, **quiet).communicate(text.encode())
     key("alt+v")
     time.sleep(7)
@@ -60,22 +69,29 @@ def picture(name):
 
 try:
     subprocess.run([sys.executable, os.path.join(top, "trsdrive.py"), "setup", folder], check=True, **quiet)
-    start(sys.executable, os.path.join(top, "trsdrive.py"))
-    start("Xvfb", ":97", "-screen", "0", "700x440x24")
+    start("Xvfb", SCREEN, "-screen", "0", "700x440x24")
+    if app: # on a screen of its own, so that it doesn't get the keys
+        start("Xvfb", ":99", "-screen", "0", "700x900x24")
+        time.sleep(1.5)
+        start(sys.executable, os.path.join(top, "windows", "app.py"), env=dict(env, DISPLAY=":99"))
+    else:
+        start(sys.executable, os.path.join(top, "trsdrive.py"))
     time.sleep(1.5)
     start(emulator, "-model", "3", "-romfile3", rom, "-disk0", "ldos.dsk")
     time.sleep(4)
     subprocess.run(["xdotool", "mousemove", "300", "200", "click", "1"], **quiet)
     enter("", 1.5) # the time
     enter("basic", 3)
-    program("GET.BAS")
+    program("GET/BAS")
     enter("1", 1)
     enter("back/bin", 9)
     picture("get.png")
     enter("q", 1.5)
-    program("PUT.BAS")
+    program("PUT/BAS")
     enter("back/bin", 9)
     picture("put.png")
+    if app:
+        subprocess.run(["import", "-window", "root", os.path.join(out, "app.png")], **{**quiet, "env": dict(env, DISPLAY=":99")})
 finally:
     for process in reversed(started):
         process.kill()
