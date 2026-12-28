@@ -132,6 +132,25 @@ app.filedialog.askdirectory = lambda **more: other
 it.choose_button.invoke()
 assert fetch("@L1") == b"-       THE FOLDER IS EMPTY."
 
+heard = []
+system.listen("test", lambda: heard.append(1))
+assert system.tell_other("test"), "one copy at a time"
+until(lambda: heard, "hears another copy")
+if system.MAC:
+    was = system.starts_along()
+    system.start_along(True); assert system.starts_along()
+    system.start_along(False); assert not system.starts_along()
+    system.start_along(False) # twice is fine
+    if was:
+        system.start_along(True)
+    told = []
+    app.messagebox.showinfo = lambda title, text, **more: told.append(text)
+    it.close()
+    it.root.update()
+    assert it.root.state() == "withdrawn" and "Dock" in told[0] and fetch("@L1")[:1] == b"-", "keeps running"
+    it.root.tk.call("tk::mac::ReopenApplication") # a click in the Dock
+    it.root.update()
+    assert it.root.state() == "normal"
 if system.WINDOWS:
     assert it.tray.shown, "the icon next to the clock"
     was = system.starts_along()

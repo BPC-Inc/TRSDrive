@@ -1,5 +1,6 @@
 """The icon of TRSDrive: a screen with an arrow down and one up. As a program, makes TRSDrive.ico.
-That file is kept here, so only a change needs this, and pillow: python windows/icon.py windows/TRSDrive.ico"""
+That file is kept here, so only a change needs this, and pillow: python windows/icon.py windows/TRSDrive.ico
+Or, for a Mac: python windows/icon.py mac/TRSDrive.icns"""
 import sys
 
 from PIL import Image, ImageDraw
@@ -22,4 +23,7 @@ def draw(size=256):
 
 
 if __name__ == "__main__":
-    draw().save(sys.argv[1], sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 256)])
+    if sys.argv[1].endswith(".icns"):
+        draw(1024).save(sys.argv[1])
+    else:
+        draw().save(sys.argv[1], sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 256)])

@@ -15,6 +15,7 @@ import re
 import socket
 import socketserver
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -41,7 +42,7 @@ import unicodedata
 # It only touches what is right in that folder, and never destroys anything: a file that is replaced
 # goes to the folder OLD in it.
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 PORT = 8089
 CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
 PAGE, ROW = 11, 58
@@ -52,7 +53,8 @@ OLD = "Replaced"          # the subfolder for files that were replaced
 # What Windows keeps for itself
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {port + str(n) for port in ("COM", "LPT") for n in range(10)}
 # Google's own documents, which are only links on a computer, and what else isn't for a TRS-80
-SKIPPED = (".gdoc", ".gsheet", ".gslides", ".gform", ".gdraw", ".gmap", ".gsite", ".tmp", ".ini", ".lnk")
+SKIPPED = (".gdoc", ".gsheet", ".gslides", ".gform", ".gdraw", ".gmap", ".gsite", ".tmp", ".ini", ".lnk",
+           "icon\r") # the last is what a Mac calls the picture of a folder
 
 
 class Problem(Exception):
@@ -342,8 +344,33 @@ def log(message):
     print(time.strftime("%H:%M:%S"), message, flush=True)
 
 
+def mac_address(interfaces, main):
+    """The address on the home network, from what ifconfig tells and the address that goes to the internet. With a
+    VPN that isn't the same. Those have no broadcast address, and what runs in a virtual machine is on a bridge."""
+    found = []
+    for part in re.split(r"\n(?=\S)", interfaces):
+        for address in re.findall(r"^\s+inet (\S+) .*\bbroadcast ", part, re.MULTILINE):
+            if ipaddress.ip_address(address).is_private and not address.startswith("169.254."):
+                found.append((address != main, part.startswith(("bridge", "vmnet", "vnic")), len(found), address))
+    return min(found)[3] if found else "?"
+
+
 def own_address():
     """This computer's address on the home network. Nothing is sent."""
+    if sys.platform == "darwin":
+        # What's below makes a Mac ask whether the program may look for devices on the network, and fails if not.
+        # Answering the TRS-80 doesn't need that. So this uses an address that is nobody's, outside
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            try:
+                probe.connect(("192.0.2.1", 9))
+                main = probe.getsockname()[0]
+            except OSError:
+                main = None
+        try:
+            done = subprocess.run(["/sbin/ifconfig", "-a"], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return "?"
+        return mac_address(done.stdout, main)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         try:
             probe.connect(("192.168.0.1", 9))
