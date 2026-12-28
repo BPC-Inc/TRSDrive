@@ -1,11 +1,12 @@
-"""TRSDrive with a window, for Windows. The work itself is in trsdrive.py, which also runs without this.
+"""TRSDrive with a window, for Windows and macOS. The work itself is in trsdrive.py, which also runs without this.
 
   python windows/app.py            with a window
-  python windows/app.py --hidden   starts next to the clock
+  python windows/app.py --hidden   starts next to the clock, or in the Dock of a Mac
   python windows/app.py --quit     stops the copy that's running
 
 TRSDrive.pyw starts it too, with a double click. It only needs Python. build.ps1 makes a program of it that
-doesn't even need that, but which Smart App Control of Windows may block, as nobody signed it.
+doesn't even need that, but which Smart App Control of Windows may block, as nobody signed it. mac/build.sh makes
+one for a Mac.
 """
 import os
 import queue
@@ -14,7 +15,7 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -25,6 +26,7 @@ import trsdrive
 SOURCE = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(HERE)), "trs80")
 ICON = os.path.join(getattr(sys, "_MEIPASS", HERE), "TRSDrive.ico")
 GOOD, BAD, WAIT = "#1a7f37", "#b42318", "#6b7280"
+PC = "Mac" if system.MAC else "PC"
 DRIVE_PAGE = "https://www.google.com/drive/download/"
 
 
@@ -43,7 +45,8 @@ class App:
         if system.WINDOWS:
             self.start_tray()
         # --hidden is for starting with Windows. Without a folder there's something to do first
-        if hidden and self.tray and self.config.get("folder"):
+        self.stays = bool(self.tray) or system.MAC # without its window. On a Mac it's in the Dock then
+        if hidden and self.stays and self.config.get("folder"):
             self.root.withdraw()
         system.listen("show", lambda: self.later(self.show))
         system.listen("quit", lambda: self.later(self.quit))
@@ -61,10 +64,14 @@ class App:
         if system.WINDOWS:
             root.iconbitmap(default=ICON)
         unit = root.winfo_fpixels("1i") / 96 # bigger on a screen with small pixels
+        if system.MAC: # which does that by itself
+            unit = 1
+            self.mac_menu()
         size = lambda n: round(n * unit)
+        font, points = (tkfont.nametofont("TkDefaultFont").actual("family"), (20, 13)) if system.MAC else ("Segoe UI", (15, 10))
         style = ttk.Style()
-        style.configure("Title.TLabel", font=("Segoe UI", 15, "bold"))
-        style.configure("Head.TLabel", font=("Segoe UI", 10, "bold"))
+        style.configure("Title.TLabel", font=(font, points[0], "bold"))
+        style.configure("Head.TLabel", font=(font, points[1], "bold"))
         style.configure("Quiet.TLabel", foreground=WAIT)
 
         main = ttk.Frame(root, padding=size(18))
@@ -118,11 +125,30 @@ class App:
         self.activity.pack(fill="both", expand=True)
 
         self.along = tk.BooleanVar(root, system.starts_along() if system.can_start_along() else False)
-        self.along_box = ttk.Checkbutton(main, text="Start TRSDrive when I sign in to Windows", variable=self.along,
-                                         command=self.set_along)
+        self.along_box = ttk.Checkbutton(main, variable=self.along, command=self.set_along,
+                                         text=f"Start TRSDrive when I {'log' if system.MAC else 'sign'} in to {'my Mac' if system.MAC else 'Windows'}")
         if system.can_start_along():
             self.along_box.grid(sticky="w")
         root.minsize(self.wide + size(40), size(620))
+
+    def mac_menu(self):
+        """The bar at the top of the screen, and what a Mac asks of a program."""
+        root = self.root
+        bar = tk.Menu(root)
+        about = tk.Menu(bar, name="apple", tearoff=False) # Tk adds the rest, such as Quit
+        about.add_command(label="About TRSDrive", command=lambda: root.tk.call("tk::mac::standardAboutPanel"))
+        bar.add_cascade(menu=about)
+        file = tk.Menu(bar, tearoff=False)
+        file.add_command(label="Send Files\u2026", command=lambda: self.send_button.invoke())
+        file.add_command(label="Open Folder", command=lambda: self.open_button.invoke())
+        file.add_separator()
+        file.add_command(label="Close Window", accelerator="Command-W", command=self.close)
+        bar.add_cascade(label="File", menu=file)
+        bar.add_cascade(label="Window", menu=tk.Menu(bar, name="window", tearoff=False))
+        root.configure(menu=bar)
+        root.bind("<Command-w>", lambda event: self.close())
+        root.createcommand("tk::mac::Quit", self.quit)
+        root.createcommand("tk::mac::ReopenApplication", self.show) # a click in the Dock
 
     def refresh(self):
         """Shows how things are."""
@@ -134,14 +160,14 @@ class App:
         elif self.problem:
             title, detail, color = "Not ready", self.problem, BAD
         elif self.server and self.address == "?":
-            title, detail, color = "Not ready", "This PC isn't connected to a network.", BAD
+            title, detail, color = "Not ready", f"This {PC} isn't connected to a network.", BAD
         elif self.server and self.public:
             title, color = "The TRS-80 may not get through", BAD
             detail = ("Windows treats this network as public. If it's your home network, open Settings > Network & "
                       "internet, choose the network's properties, and set it to Private.")
         elif self.server:
             title, color = "Ready", GOOD
-            detail = f"The TRS-80 can reach this PC at {self.address}."
+            detail = f"The TRS-80 can reach this {PC} at {self.address}."
         self.title.configure(text=title, foreground=color)
         self.detail.configure(text=detail)
         self.folder.configure(text=folder or "None yet.")
@@ -156,11 +182,11 @@ class App:
         self.programs_button.state(["!disabled" if folder and not self.problem and self.address != "?" else "disabled"])
         last = self.config.get("programs_address")
         if last and self.address not in ("?", last):
-            say = (f"This PC's address was {last} and is now {self.address}, so DRIVE on the TRS-80 can't find it. "
+            say = (f"This {PC}'s address was {last} and is now {self.address}, so DRIVE on the TRS-80 can't find it. "
                    "Press A in DRIVE and type the new one. A fixed address in your router prevents this.")
         else:
             say = ("Type DRIVE on the TRS-80 to fetch and send files. This puts the newest DRIVE.CMD in the folder, "
-                   "with this PC's address filled in. Fetch it with the DRIVE that you have, and save it as DRIVE/CMD.")
+                   f"with this {PC}'s address filled in. Fetch it with the DRIVE that you have, and save it as DRIVE/CMD.")
         self.programs.configure(text=say)
         if self.tray:
             self.tray.title = f"TRSDrive: {title}"
@@ -278,7 +304,7 @@ class App:
             system.start_along(self.along.get())
         except OSError as error:
             self.along.set(not self.along.get())
-            messagebox.showerror("TRSDrive", f"Windows didn't allow that: {error.strerror}", parent=self.root)
+            messagebox.showerror("TRSDrive", f"{'macOS' if system.MAC else 'Windows'} didn't allow that: {error.strerror}", parent=self.root)
 
     def save(self, **changes):
         self.config.update(changes)
@@ -304,11 +330,14 @@ class App:
 
     def close(self):
         """The window closes, but the TRS-80 can still get at its files."""
-        if not self.tray:
+        if not self.stays:
             return self.quit()
         self.root.withdraw()
         if not self.config.get("told_about_tray"):
             self.save(told_about_tray=True)
+            if not self.tray:
+                return messagebox.showinfo("TRSDrive", "TRSDrive keeps running, so that the TRS-80 can get at its files. "
+                                           "Click it in the Dock to see it again. To stop it, choose Quit there.")
             self.tray.notify("TRSDrive keeps running here, next to the clock. Right-click it to quit.", "TRSDrive")
 
     def quit(self):
@@ -348,6 +377,9 @@ class App:
                     trsdrive.Files(folder).all()
                 except trsdrive.Problem:
                     problem = "I can't open the folder. Is Google Drive running?"
+                    if system.MAC:
+                        problem += (" Or it needs your permission: see System Settings > Privacy & Security > Files & "
+                                    "Folders > TRSDrive.")
                 if not server:
                     try:
                         server = trsdrive.Server(("", int(os.environ.get("TRSDRIVE_PORT", trsdrive.PORT))), trsdrive.Handler)

@@ -10,6 +10,26 @@ server = trsdrive.Server(("127.0.0.1", 0), trsdrive.Handler)
 server.files = trsdrive.Files(None)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 
+# ---- The address of a Mac ----
+
+MAC = """lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+bridge100: flags=8a63<UP,BROADCAST,SMART,RUNNING,ALLMULTI,SIMPLEX,MULTICAST> mtu 1500
+\tinet 192.168.64.1 netmask 0xffffff00 broadcast 192.168.64.255
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tether 00:00:00:00:00:00
+\tinet6 fe80::1%en0 prefixlen 64 secured scopeid 0x6
+\tinet 192.168.1.20 netmask 0xffffff00 broadcast 192.168.1.255
+en5: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tinet 192.168.1.21 netmask 0xffffff00 broadcast 192.168.1.255
+utun3: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1400
+\tinet 10.8.0.2 --> 10.8.0.1 netmask 0xffffffff
+"""
+assert trsdrive.mac_address(MAC, "192.168.1.21") == "192.168.1.21"
+assert trsdrive.mac_address(MAC, "10.8.0.2") == "192.168.1.20", "not the VPN"
+assert trsdrive.mac_address(MAC, None) == "192.168.1.20"
+assert trsdrive.mac_address(MAC[:80], None) == "?"
+
 # ---- Files ----
 
 def fetch(line):

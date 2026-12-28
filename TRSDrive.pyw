@@ -1,4 +1,5 @@
-"""Starts TRSDrive with its window: double-click this on Windows. It only needs Python from python.org."""
+"""Starts TRSDrive with its window: double-click this on Windows, or type python3 TRSDrive.pyw on a Mac.
+It only needs Python from python.org."""
 import os
 import sys
 
