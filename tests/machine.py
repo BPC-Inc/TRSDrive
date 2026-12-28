@@ -8,7 +8,7 @@ import rom1
 from disk import Disk
 
 QUIET = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-KEYS = {"\n": "Return", "/": "slash", ":": "colon", ".": "period", " ": "space", "-": "minus", "*": "asterisk"}
+KEYS = {"?": "question", "\n": "Return", "/": "slash", ":": "colon", ".": "period", " ": "space", "-": "minus", "*": "asterisk"}
 
 
 class Machine:
