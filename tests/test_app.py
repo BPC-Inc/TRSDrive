@@ -1,5 +1,5 @@
 """Tests the window of TRSDrive by pressing its buttons: python tests/test_app.py
-Needs a screen, pillow and pystray (only on Windows). With a file name, leaves a picture of the window there."""
+Needs a screen. With a file name, leaves a picture of the window there, which takes pillow."""
 import os, socket, sys, tempfile, time
 
 os.environ["TRSDRIVE_CONFIG"] = os.path.join(tempfile.mkdtemp(), "config.json")
@@ -99,6 +99,7 @@ it.choose_button.invoke()
 assert fetch("@L1") == b"-       THE FOLDER IS EMPTY."
 
 if system.WINDOWS:
+    assert it.tray.shown, "the icon next to the clock"
     was = system.starts_along()
     system.start_along(True); assert system.starts_along()
     system.start_along(False); assert not system.starts_along()

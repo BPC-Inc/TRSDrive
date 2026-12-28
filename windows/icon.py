@@ -1,4 +1,5 @@
-"""The icon of TRSDrive: a screen with an arrow down and one up. As a program, makes the .ico file for Windows."""
+"""The icon of TRSDrive: a screen with an arrow down and one up. As a program, makes TRSDrive.ico.
+That file is kept here, so only a change needs this, and pillow: python windows/icon.py windows/TRSDrive.ico"""
 import sys
 
 from PIL import Image, ImageDraw

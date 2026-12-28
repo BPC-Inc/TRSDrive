@@ -64,14 +64,22 @@ def sharp():
 
 
 def can_start_along():
-    return WINDOWS and getattr(sys, "frozen", False)
+    return WINDOWS
+
+
+def _command():
+    """What starts this program without its window."""
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --hidden'
+    python = os.path.join(os.path.dirname(sys.executable), "pythonw.exe") # the one without a black window
+    top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return f'"{python if os.path.exists(python) else sys.executable}" "{os.path.join(top, "TRSDrive.pyw")}" --hidden'
 
 
 def starts_along():
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP) as key:
-            winreg.QueryValueEx(key, NAME)
-            return True
+            return winreg.QueryValueEx(key, NAME)[0] == _command() # and not a copy somewhere else
     except OSError:
         return False
 
@@ -79,7 +87,7 @@ def starts_along():
 def start_along(yes):
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, STARTUP, access=winreg.KEY_SET_VALUE) as key:
         if yes:
-            winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, f'"{sys.executable}" --hidden')
+            winreg.SetValueEx(key, NAME, 0, winreg.REG_SZ, _command())
         else:
             try:
                 winreg.DeleteValue(key, NAME)

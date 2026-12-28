@@ -18,6 +18,8 @@ too, with or without Google Drive.
 1. Install [Google Drive for desktop](https://www.google.com/drive/download/) and sign in.
 2. Run `TRSDrive-Setup.exe` (Windows 10 or 11, 64-bit). Windows doesn't know who made it, so it may warn you:
    choose **More info**, then **Run anyway**.
+   If Smart App Control blocks it, use [Python](https://www.python.org/downloads/) instead: unzip `TRSDrive-Python.zip`
+   to a folder where it can stay, and double-click `TRSDrive.pyw`. It's the same app. Everything it runs is signed.
 3. In TRSDrive, choose **Use G:\My Drive\TRS80**, or another folder just for this.
 4. Choose **Put DRIVE in the folder**. `DRIVE.CMD` gets the address of your PC filled in. Give the PC a fixed
    address in your router, so that it stays right. TRSDrive tells you when it has changed.
@@ -113,6 +115,7 @@ under Actions, in the newest run. To make it yourself: `powershell -ExecutionPol
 |---|---|
 | `python tests/test_trsdrive.py` | `trsdrive.py` |
 | `python tests/test_app.py` | the window of the app |
+| `python tests/zipped.py` | the app with only Python, and whether everything it loads is signed |
 | `python tests/installed.py` | the installer, on a Windows computer to try things on |
 | `python tests/drive.py` | `DRIVE` under LDOS for the Model I or III, in the same emulator. It tells what it needs |
 | `python tests/ldos.py` | the BASIC programs under LDOS in [TRS-IO-Emulator](https://github.com/BPC-Inc/TRS-IO-Emulator), with or without the app. It tells what it needs |

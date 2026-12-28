@@ -4,7 +4,8 @@
   python windows/app.py --hidden   starts next to the clock
   python windows/app.py --quit     stops the copy that's running
 
-Needs pillow and pystray, unlike trsdrive.py. build.ps1 makes a program of it that needs nothing.
+TRSDrive.pyw starts it too, with a double click. It only needs Python. build.ps1 makes a program of it that
+doesn't even need that, but which Smart App Control of Windows may block, as nobody signed it.
 """
 import os
 import queue
@@ -22,6 +23,7 @@ import trsdrive
 
 # In the finished program, everything is in one place
 SOURCE = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(HERE)), "trs80")
+ICON = os.path.join(getattr(sys, "_MEIPASS", HERE), "TRSDrive.ico")
 GOOD, BAD, WAIT = "#1a7f37", "#b42318", "#6b7280"
 DRIVE_PAGE = "https://www.google.com/drive/download/"
 
@@ -54,13 +56,8 @@ class App:
         self.root = root = tk.Tk()
         root.title("TRSDrive")
         root.protocol("WM_DELETE_WINDOW", self.close)
-        try:
-            from PIL import ImageTk
-            import icon
-            self.icon = ImageTk.PhotoImage(icon.draw(64))
-            root.iconphoto(True, self.icon)
-        except ImportError:
-            pass
+        if system.WINDOWS:
+            root.iconbitmap(default=ICON)
         unit = root.winfo_fpixels("1i") / 96 # bigger on a screen with small pixels
         size = lambda n: round(n * unit)
         style = ttk.Style()
@@ -227,14 +224,12 @@ class App:
     # ---- Next to the clock ----
 
     def start_tray(self):
-        import icon
-        import pystray
-        item = lambda text, do, **more: pystray.MenuItem(text, lambda: self.later(do), **more)
-        self.tray = pystray.Icon("TRSDrive", icon.draw(64), "TRSDrive", pystray.Menu(
-            item("Open TRSDrive", self.show, default=True),
-            item("Open folder", self.open, enabled=lambda _: bool(self.config.get("folder"))),
-            item("Quit", self.quit)))
-        self.tray.run_detached()
+        import tray
+        item = lambda text, do, enabled=lambda: True: (text, lambda: self.later(do), enabled)
+        self.tray = tray.Tray(ICON, "TRSDrive", [
+            item("Open TRSDrive", self.show),
+            item("Open folder", self.open, lambda: bool(self.config.get("folder"))),
+            item("Quit", self.quit)])
 
     def show(self):
         self.root.deiconify()
