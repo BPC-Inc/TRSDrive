@@ -4,7 +4,8 @@
   python windows/app.py --hidden   starts next to the clock
   python windows/app.py --quit     stops the copy that's running
 
-Needs pillow and pystray, unlike trsdrive.py. build.ps1 makes a program of it that needs nothing.
+TRSDrive.pyw starts it too, with a double click. It only needs Python. build.ps1 makes a program of it that
+doesn't even need that, but which Smart App Control of Windows may block, as nobody signed it.
 """
 import os
 import queue
@@ -22,6 +23,7 @@ import trsdrive
 
 # In the finished program, everything is in one place
 SOURCE = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(HERE)), "trs80")
+ICON = os.path.join(getattr(sys, "_MEIPASS", HERE), "TRSDrive.ico")
 GOOD, BAD, WAIT = "#1a7f37", "#b42318", "#6b7280"
 DRIVE_PAGE = "https://www.google.com/drive/download/"
 
@@ -54,13 +56,8 @@ class App:
         self.root = root = tk.Tk()
         root.title("TRSDrive")
         root.protocol("WM_DELETE_WINDOW", self.close)
-        try:
-            from PIL import ImageTk
-            import icon
-            self.icon = ImageTk.PhotoImage(icon.draw(64))
-            root.iconphoto(True, self.icon)
-        except ImportError:
-            pass
+        if system.WINDOWS:
+            root.iconbitmap(default=ICON)
         unit = root.winfo_fpixels("1i") / 96 # bigger on a screen with small pixels
         size = lambda n: round(n * unit)
         style = ttk.Style()
@@ -91,10 +88,10 @@ class App:
         self.open_button.pack(side="left", padx=size(8))
         self.get_drive = ttk.Button(row, text="Get Google Drive", command=lambda: webbrowser.open(DRIVE_PAGE))
 
-        ttk.Label(main, text="Programs for the TRS-80", style="Head.TLabel").grid(sticky="w")
+        ttk.Label(main, text="DRIVE, the program for the TRS-80", style="Head.TLabel").grid(sticky="w")
         self.programs = text(main)
         self.programs.grid(sticky="w", pady=(size(2), size(6)))
-        self.programs_button = ttk.Button(main, text="Put the TRS-80 programs in the folder", command=self.put_programs)
+        self.programs_button = ttk.Button(main, text="Put DRIVE in the folder", command=self.put_programs)
         self.programs_button.grid(sticky="w", pady=(0, size(16)))
 
         ttk.Label(main, text="Activity", style="Head.TLabel").grid(sticky="w")
@@ -147,11 +144,11 @@ class App:
         self.programs_button.state(["!disabled" if folder and not self.problem and self.address != "?" else "disabled"])
         last = self.config.get("programs_address")
         if last and self.address not in ("?", last):
-            say = (f"This PC's address was {last} and is now {self.address}, so the programs on the TRS-80 can't find "
-                   "it. Give the PC a fixed address in your router, or put new programs in the folder.")
+            say = (f"This PC's address was {last} and is now {self.address}, so DRIVE on the TRS-80 can't find it. "
+                   "Press A in DRIVE and type the new one. A fixed address in your router prevents this.")
         else:
-            say = ("DRIVE.CMD fetches and sends files. GET.BAS is for fetching DRIVE.CMD the first time. This adds "
-                   "them, and PUT.BAS, with this PC's address filled in.")
+            say = ("Type DRIVE on the TRS-80 to fetch and send files. This puts the newest DRIVE.CMD in the folder, "
+                   "with this PC's address filled in. Fetch it with the DRIVE that you have, and save it as DRIVE/CMD.")
         self.programs.configure(text=say)
         if self.tray:
             self.tray.title = f"TRSDrive: {title}"
@@ -207,7 +204,7 @@ class App:
         except trsdrive.Problem as problem:
             return messagebox.showerror("TRSDrive", str(problem), parent=self.root)
         self.save(programs_address=self.address)
-        self.happened(f"Put DRIVE.CMD, GET.BAS and PUT.BAS in the folder, for {self.address}")
+        self.happened(f"Put DRIVE.CMD in the folder, for {self.address}")
         self.refresh()
 
     def set_along(self):
@@ -227,14 +224,12 @@ class App:
     # ---- Next to the clock ----
 
     def start_tray(self):
-        import icon
-        import pystray
-        item = lambda text, do, **more: pystray.MenuItem(text, lambda: self.later(do), **more)
-        self.tray = pystray.Icon("TRSDrive", icon.draw(64), "TRSDrive", pystray.Menu(
-            item("Open TRSDrive", self.show, default=True),
-            item("Open folder", self.open, enabled=lambda _: bool(self.config.get("folder"))),
-            item("Quit", self.quit)))
-        self.tray.run_detached()
+        import tray
+        item = lambda text, do, enabled=lambda: True: (text, lambda: self.later(do), enabled)
+        self.tray = tray.Tray(ICON, "TRSDrive", [
+            item("Open TRSDrive", self.show),
+            item("Open folder", self.open, lambda: bool(self.config.get("folder"))),
+            item("Quit", self.quit)])
 
     def show(self):
         self.root.deiconify()

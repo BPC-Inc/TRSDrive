@@ -2,7 +2,7 @@
 name: Windows
 on:
   push:
-    paths: [trsdrive.py, "trs80/**", "windows/**", "tests/**", ".github/workflows/windows.yml"]
+    paths: [trsdrive.py, TRSDrive.pyw, "trs80/**", "windows/**", "tests/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,10 @@ jobs:
           python-version: "3.13"
       - name: Test trsdrive.py
         run: python tests/test_trsdrive.py
+      - name: Make the zip for Python, and run it with nothing else installed
+        run: |
+          python windows/zip.py
+          python tests/zipped.py dist/TRSDrive-Python.zip
       - name: Get Inno Setup
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
       - name: Build
@@ -34,4 +38,5 @@ jobs:
           name: TRSDrive-Setup
           path: |
             dist/TRSDrive-Setup.exe
+            dist/TRSDrive-Python.zip
             *.png

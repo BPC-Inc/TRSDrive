@@ -117,7 +117,7 @@ for _ in range(3000): # what was sent comes back the same
 
 source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "trs80")
 made = trsdrive.programs(source, "192.168.1.23")
-assert sorted(made) == ["DRIVE/CMD", "GET/BAS", "PUT/BAS"]
+assert sorted(made) == ["DRIVE/CMD"]
 again = trsdrive.drive(made["DRIVE/CMD"], "10.0.0.5")
 assert len(again) == len(made["DRIVE/CMD"]) == os.path.getsize(os.path.join(source, "DRIVE.CMD"))
 assert b"PC=10.0.0.5\0\0\0\0\0" in again[:256] and trsdrive.drive(again, "192.168.1.23") == made["DRIVE/CMD"]

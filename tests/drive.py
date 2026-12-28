@@ -6,7 +6,7 @@ MODEL is 1 or 3. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.d
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
-marks, programs, gone. Pictures of the screen go to tests/out.
+marks, programs, getgroup, getmarks, gone. Pictures of the screen go to tests/out.
 Linux only. See machine.py for what it needs.
 """
 import os, random, re, shutil, socket, sys, threading, time
@@ -30,7 +30,7 @@ class Test:
         self.serve()
         self.address = f"127.0.0.1:{self.port}"
         self.disks = [os.path.join(self.out, name) for name in ("0.dsk", "1.dsk")]
-        self.disk = disk
+        self.disk, self.model = disk, model
         system, data = Disk(disk), Disk(disk)
         for name in LDOS_ONLY:
             system.kill(name)
@@ -252,7 +252,7 @@ class Typos(Test):
         self.command("drive put nothere/bas", "NOTHERE/BAS File not in directory")
         self.command("drive put empty/txt:1", "EMPTY/TXT:1 IS EMPTY.")
         self.command("drive put */bas", "ADD THE DRIVE, SUCH AS */BAS:1.")
-        self.command("drive put */bas:1", "THERE ARE NO FILES LIKE THAT ON THIS DISK.")
+        self.command("drive put */bas:1", "THERE ARE NO FILES LIKE THAT.")
         self.command("drive put a*b:1", "THAT ISN'T A NAME FOR A FILE.")
         self.command("drive put :9", "THAT ISN'T A NAME FOR A FILE.")
         self.command("drive put :5", "THERE'S NO DISK IN DRIVE 5.")
@@ -429,6 +429,146 @@ class Programs(Test):
             assert name == "DRIVE/CMD" or before[name][16:22] == bytes(entry[16:22]), name # still protected
 
 
+class GetGroup(Test):
+    """Gets a group of files and all of them, with commands."""
+    def prepare(self, system, data):
+        self.files = {f"G{n}/BAS": self.put(f"G{n}.BAS", b"\xff" + BIN.randbytes(300 * n), n) for n in range(1, 10)}
+        self.files["GAME/CMD"] = self.put("GAME.CMD", BIN.randbytes(40000), 20) # more than fits in memory
+        self.files["NOTES"] = self.put("NOTES", b"\0NOTES", 21)
+        self.put("NOTHING.TXT", b"")
+        for name in "G2/BAS", "G3/BAS", "GAME/CMD":
+            data.write(name, b"\0OLD")
+        self.put("SOLE.CMD" if self.model == 1 else "LOG.CMD", b"\0NEW")
+
+    def getgroup(self):
+        self.type("drive get g?/bas :1\n")
+        self.until("G2/BAS:1 IS ON THE DISK. REPLACE IT (Y/N/A=ALL)?")
+        self.type("n")
+        self.until("G3/BAS:1 IS ON")
+        self.type("y")
+        self.until("FILES SAVED: 8   NOT SAVED: 1\n\nLDOS Ready")
+        self.command("drive get notes :1", "SAVED NOTES:1")
+        self.command("drive get */zip :1", "THERE ARE NO FILES LIKE THAT.")
+        self.command("drive get */bas :9", "THAT ISN'T A NAME FOR A FILE.")
+        self.command("drive get */bas x/bas", "THAT ISN'T A NAME FOR A FILE.")
+        self.type("cls\n")
+        time.sleep(.7)
+        self.type("drive get */*:1\n")
+        self.until("IS ON THE DISK. REPLACE")
+        self.type("a")
+        text = self.until("FILES SAVED: 12   NOT SAVED: 1\n\nLDOS Ready", 40)
+        assert "NOTHING/TXT IS EMPTY." in text, text
+        # A program of LDOS on drive 0 can't be replaced, but the rest can
+        self.type("cls\n")
+        time.sleep(.7)
+        self.type("drive get */cmd\n")
+        self.until("IS ON THE DISK. REPLACE")
+        self.machine.picture("getgroup.png")
+        self.type("n")
+        self.until("IS ON THE DISK. REPLACE")
+        self.type("y")
+        self.until("FILES SAVED: 1   NOT SAVED: 1")
+
+    def getgroup_after(self, system, data):
+        for name, content in self.files.items():
+            assert data.read(name) == content, name
+
+
+class GetMarks(Test):
+    """The same on the full screen."""
+    def prepare(self, system, data):
+        self.files = {f"F{n:02}/DAT": self.put(f"F{n:02}.DAT", b"\0" + bytes([n]) * 700, n) for n in range(14)}
+        self.files["ZED/BAS"] = self.put("ZED.BAS", b"\0ZED", 50)
+
+    def getmarks(self):
+        m = self.machine
+        self.type("drive\n")
+        self.until("PAGE 1 OF 2")
+        time.sleep(.5)
+        self.type(" ")
+        self.until("  *F00/DAT")
+        self.type(" ")
+        self.until("  *F01/DAT")
+        self.key("Up")
+        self.until(" >*F01/DAT")
+        self.type(" ") # not any more
+        self.until("   F01/DAT")
+        self.key("Up", "Up", "Up") # to the last page
+        self.until(" > ZED/BAS")
+        self.type("m")
+        self.until("*/*_")
+        self.key("Left")
+        self.type("bas\n")
+        self.until("FILES MARKED: 2. ENTER GETS THEM.")
+        text = m.screen()
+        assert "PAGE 2 OF 2" in text and " >*ZED/BAS" in text, text
+        self.key("Right")
+        self.until("*F00/DAT")
+        time.sleep(.5)
+        assert "*F01" not in m.screen()
+        m.picture("getmarks.png")
+        self.key("Return")
+        self.until("SAVE THEM ON WHICH DRIVE (0-7)?")
+        self.key("Escape")
+        time.sleep(.7)
+        assert "SAVE THEM" not in m.screen()
+        self.key("Return")
+        self.until("SAVE THEM ON")
+        self.type("1")
+        self.until("FILES SAVED: 2")
+        text = m.screen()
+        assert "*" not in text and "PAGE 1 OF 2" in text, text
+        self.type("m")
+        self.until("*/*_")
+        self.type("\n")
+        self.until("FILES MARKED: 15.")
+        get = self.server.files.get
+        def broken(name):
+            if name == "F05/DAT":
+                raise trsdrive.Problem("I CAN'T READ F05/DAT. TRY AGAIN.")
+            return get(name)
+        self.server.files.get = broken
+        self.key("Return")
+        self.until("SAVE THEM ON")
+        self.type("1")
+        self.until("IS ON THE DISK.")
+        self.type("a")
+        text = self.until("FILES SAVED: 14   NOT SAVED: 1, STILL MARKED", 40)
+        time.sleep(.3)
+        text = m.screen()
+        assert "*F05/DAT" in text and text.count("*") == 1, text
+        self.server.files.get = get
+        self.key("Return") # just that one
+        self.until("SAVE THEM ON")
+        self.type("1")
+        self.until("SAVED F05/DAT:1")
+        self.type("m")
+        self.until("*/*_")
+        self.type("\n")
+        self.until("FILES MARKED: 15.")
+        self.server.shutdown()
+        self.server.server_close()
+        self.key("Return")
+        self.until("SAVE THEM ON")
+        self.type("1")
+        self.until("IS ON THE DISK.")
+        self.type("a")
+        self.until("I CAN'T REACH THE PC")
+        assert "*F00/DAT" in m.screen()
+        self.serve(self.port)
+        self.type("r")
+        time.sleep(1)
+        assert "*" not in m.screen(), m.screen()
+        self.type("s") # and the disk still works
+        self.until("DRIVE/CMD")
+        self.type("q")
+        self.until("LDOS Ready")
+
+    def getmarks_after(self, system, data):
+        for name, content in self.files.items():
+            assert data.read(name) == content, name
+
+
 class Gone(Test):
     """The PC doesn't answer, stops halfway, and comes back."""
     def prepare(self, system, data):
@@ -473,7 +613,7 @@ class Gone(Test):
         assert data.read("OLD/BIN") == b"\0OLD ONE" * 100, "the old one is still there"
 
 
-PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "programs": Programs, "gone": Gone}
+PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "programs": Programs, "getgroup": GetGroup, "getmarks": GetMarks, "gone": Gone}
 
 if __name__ == "__main__":
     if len(sys.argv) < 5 or sys.argv[1] not in ("1", "3"):
