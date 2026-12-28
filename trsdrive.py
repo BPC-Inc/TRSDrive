@@ -4,7 +4,8 @@
   python trsdrive.py setup FOLDER    choose the folder (once)
   python trsdrive.py                 run
 
-On the TRS-80, GET.BAS fetches files from the folder and PUT.BAS sends files to it.
+On the TRS-80, DRIVE.CMD fetches files from the folder and sends files to it. GET.BAS and PUT.BAS do
+the same in BASIC.
 Needs Python 3.8 or later and nothing else.
 """
 import ipaddress
@@ -22,6 +23,8 @@ import unicodedata
 # How the TRS-80 and this program talk: one TCP connection for each request, which is a
 # line that ends with a carriage return.
 #
+# DRIVE.CMD does what GET.BAS and PUT.BAS do.
+#
 # GET.BAS sends "@L1" for the first page of the list, or "@GPANEL/BAS" for a file. The answer
 # starts with 8 characters. "+", 2 digits for how many files are on the page and 2 for how many
 # pages there are, then ROW characters for each file: its name for the TRS-80 in the first 12.
@@ -33,7 +36,7 @@ import unicodedata
 # It only touches what is right in that folder, and never destroys anything: a file that is replaced
 # goes to the folder OLD in it.
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 PORT = 8089
 CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
 PAGE, ROW = 11, 58
@@ -133,7 +136,9 @@ class Files:
         try:
             if line[1:2] != "P":
                 answer, happened = self.answer(line)
-                out.write(answer)
+                # In pieces, as the timeout is for each, and a TRS-80 stops reading while it writes to a disk
+                for at in range(0, len(answer), 8192):
+                    out.write(answer[at:at + 8192])
                 return happened
             name, size = self.check(line[2:])
             out.write(b"+0000000")
@@ -222,7 +227,7 @@ class Files:
 
 
 class Handler(socketserver.StreamRequestHandler):
-    timeout = 30
+    timeout = 120 # a TRS-80 with a slow disk can take a while
 
     def handle(self):
         caller = self.client_address[0]
@@ -288,9 +293,16 @@ def usable_folder(folder):
     return folder
 
 
+def drive(program, address):
+    """DRIVE.CMD with the address of this computer filled in, the way it keeps it itself."""
+    at = program.index(b"TRSDRIVE PC=") + 12
+    return program[:at] + address.encode("ascii")[:39].ljust(40, b"\0") + program[at + 40:]
+
+
 def programs(source, address):
-    """GET.BAS and PUT.BAS from the folder source, with the address of this computer filled in."""
-    result = {}
+    """DRIVE.CMD, GET.BAS and PUT.BAS from the folder source, with the address of this computer filled in."""
+    with open(os.path.join(source, "DRIVE.CMD"), "rb") as file:
+        result = {"DRIVE/CMD": drive(file.read(), address)}
     for name in ("GET", "PUT"):
         with open(os.path.join(source, name + ".BAS"), encoding="ascii") as file:
             text = file.read()
@@ -321,7 +333,7 @@ def main():
     with Server(("", int(os.environ.get("TRSDRIVE_PORT", PORT))), Handler) as server:
         server.files = Files(folder)
         log(f"Ready, with {folder}")
-        log(f"In line 30 of GET.BAS and PUT.BAS, use {own_address()} (or LOCALHOST in an emulator on this computer).")
+        log(f"DRIVE on the TRS-80 asks for the address of this computer: {own_address()}. For GET.BAS and PUT.BAS it goes in line 30.")
         try:
             server.serve_forever()
         except KeyboardInterrupt:

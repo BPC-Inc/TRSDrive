@@ -94,7 +94,7 @@ class App:
         ttk.Label(main, text="Programs for the TRS-80", style="Head.TLabel").grid(sticky="w")
         self.programs = text(main)
         self.programs.grid(sticky="w", pady=(size(2), size(6)))
-        self.programs_button = ttk.Button(main, text="Put GET and PUT in the folder", command=self.put_programs)
+        self.programs_button = ttk.Button(main, text="Put the TRS-80 programs in the folder", command=self.put_programs)
         self.programs_button.grid(sticky="w", pady=(0, size(16)))
 
         ttk.Label(main, text="Activity", style="Head.TLabel").grid(sticky="w")
@@ -150,7 +150,8 @@ class App:
             say = (f"This PC's address was {last} and is now {self.address}, so the programs on the TRS-80 can't find "
                    "it. Give the PC a fixed address in your router, or put new programs in the folder.")
         else:
-            say = "GET.BAS fetches files and PUT.BAS sends them. This adds both, with this PC's address filled in."
+            say = ("DRIVE.CMD fetches and sends files. GET.BAS is for fetching DRIVE.CMD the first time. This adds "
+                   "them, and PUT.BAS, with this PC's address filled in.")
         self.programs.configure(text=say)
         if self.tray:
             self.tray.title = f"TRSDrive: {title}"
@@ -206,7 +207,7 @@ class App:
         except trsdrive.Problem as problem:
             return messagebox.showerror("TRSDrive", str(problem), parent=self.root)
         self.save(programs_address=self.address)
-        self.happened(f"Put GET.BAS and PUT.BAS in the folder, for {self.address}")
+        self.happened(f"Put DRIVE.CMD, GET.BAS and PUT.BAS in the folder, for {self.address}")
         self.refresh()
 
     def set_along(self):
