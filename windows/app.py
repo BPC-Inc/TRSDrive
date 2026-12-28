@@ -164,6 +164,7 @@ class App:
         self.programs.configure(text=say)
         if self.tray:
             self.tray.title = f"TRSDrive: {title}"
+        self.show_sending()
 
     def happened(self, message):
         self.activity.insert("end", time.strftime("%H:%M  ") + message)
