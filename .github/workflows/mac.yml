@@ -29,6 +29,16 @@ jobs:
           python tests/test_app.py window.png
       - name: Install it, use it, stop it
         run: python tests/mac.py dist/TRSDrive.dmg installed.png
+      - name: TEMPORARY pictures
+        if: always()
+        run: |
+          sw_vers
+          find dist/TRSDrive.app -type f \( -name '*.dylib' -o -name '*.so' -o -name Python -o -name Tcl -o -name Tk -o -name TRSDrive \) -exec vtool -show-build {} \; | grep -i 'minos\|version ' | sort | uniq -c
+          python -c 'import tkinter; print(tkinter.Tcl().eval("info patchlevel"))'
+          defaults write -g AppleInterfaceStyle Dark
+          python tests/test_app.py dark.png || true
+          for f in ready-window first-window send-window ready-dark installed hidden-installed; do
+            sips -Z 1000 -s format jpeg -s formatOptions 60 $f.png --out $f.jpg >/dev/null; echo "PIC $f $(base64 -i $f.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
