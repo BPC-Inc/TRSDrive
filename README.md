@@ -65,6 +65,7 @@ DRIVE GET */BAS :1
 DRIVE PUT WHOIS/BAS:1
 DRIVE PUT */BAS:1
 DRIVE PUT :1
+DRIVE WAIT :1
 ```
 
 The last two send a group and a whole disk, and `DRIVE GET */* :1` gets everything. When a file is there already, Y
@@ -74,6 +75,11 @@ programs, such as `BASIC/CMD`, are sent too, and the copies aren't hidden or pro
 place of the first, which goes to `Replaced`.
 
 `DRIVE` gets at most 255 files at once. A file that it replaces on your disk is gone, unlike in Google Drive.
+
+`DRIVE WAIT` is for sending files from the PC: choose **Send files** in TRSDrive, and the TRS-80 saves them on drive 1
+here, or without `:1` where there's room. It goes on until you press BREAK, and the TRS-80 can't do anything else
+meanwhile. The files can come from any folder. Text gets the line ends of a TRS-80, like always. If a file is on
+the disk already, TRSDrive asks you on the PC whether to replace it. That needs version 0.13 or later on both sides.
 
 A new file only takes the place of an old one on the disk after all of it has arrived, unless it's too big for
 the memory. But if the new one doesn't fit on the disk, the old one is gone too.

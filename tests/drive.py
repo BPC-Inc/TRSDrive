@@ -6,7 +6,7 @@ MODEL is 1 or 3. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.d
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
-marks, programs, getgroup, getmarks, gone. Pictures of the screen go to tests/out.
+marks, programs, getgroup, getmarks, wait, gone. Pictures of the screen go to tests/out.
 Linux only. See machine.py for what it needs.
 """
 import os, random, re, shutil, socket, sys, threading, time
@@ -569,6 +569,68 @@ class GetMarks(Test):
             assert data.read(name) == content, name
 
 
+class Wait(Test):
+    """DRIVE WAIT: files that the PC sends."""
+    def prepare(self, system, data):
+        data.write("OLD/BIN", b"\0OLD ONE" * 100)
+        data.write("KEPT/BIN", b"\0KEPT")
+
+    def send(self, name, content):
+        path = os.path.join(self.out, name)
+        with open(path, "wb") as file:
+            file.write(content)
+        self.server.outbox.add(path)
+        return content
+
+    def wait(self):
+        waiting = "WAITING FOR FILES FROM THE PC. BREAK STOPS."
+        self.command("drive wait x", "DRIVE GET NAME/EXT")
+        self.type("cls\n")
+        time.sleep(.7)
+        self.type("drive wait :1\n")
+        self.until(waiting)
+        box = self.server.outbox
+        time.sleep(3) # nothing happens
+        assert box.waiting()
+        self.new = self.send("My Game.cmd", BIN.randbytes(40000)) # more than fits in memory
+        self.text = self.send("notes.txt", b"ONE\nTWO\n")
+        self.send("old.bin", b"\0NEW ONE")
+        self.send("kept.bin", b"\0NOT THIS")
+        text = self.until("KEPT/BIN:1 IS ON THE DISK ALREADY.\n" + waiting, 40)
+        for line in "SAVED MYGAME/CMD:1", "SAVED NOTES/TXT:1", "OLD/BIN:1 IS ON THE DISK ALREADY.":
+            assert line in text, text
+        self.machine.picture("wait.png")
+        assert not box.items and [item[0] for item in box.there] == ["OLD/BIN", "KEPT/BIN"]
+        del box.there[1]
+        box.decide(True)
+        self.until("SAVED OLD/BIN:1\n" + waiting)
+        assert not box.items and not box.there
+        self.server.shutdown() # the PC goes away and comes back
+        self.server.server_close()
+        self.until("I CAN'T REACH THE PC")
+        self.serve(self.port)
+        self.until(waiting)
+        self.send("late.bin", b"\0LATE")
+        self.until("SAVED LATE/BIN:1\n" + waiting)
+        self.key("Escape")
+        self.machine.run("xdotool", "keydown", "Escape")
+        time.sleep(3)
+        self.machine.run("xdotool", "keyup", "Escape")
+        self.until("LDOS Ready")
+        # As version 0.12 answers
+        self.server.outbox.serve = lambda line, out: out.write(b"-       I DON'T KNOW THAT.") and None
+        time.sleep(2)
+        self.type("drive wait\n") # without cls, as LDOS misses keys while the disk starts again
+        self.until("THE PC NEEDS A NEWER TRSDRIVE FOR THIS.")
+        self.until("THIS.\n\nLDOS Ready")
+
+    def wait_after(self, system, data):
+        assert data.read("MYGAME/CMD") == self.new
+        assert data.read("NOTES/TXT") == b"ONE\rTWO\r"
+        assert data.read("OLD/BIN") == b"\0NEW ONE" and data.read("KEPT/BIN") == b"\0KEPT"
+        assert data.read("LATE/BIN") == b"\0LATE"
+
+
 class Gone(Test):
     """The PC doesn't answer, stops halfway, and comes back."""
     def prepare(self, system, data):
@@ -613,7 +675,7 @@ class Gone(Test):
         assert data.read("OLD/BIN") == b"\0OLD ONE" * 100, "the old one is still there"
 
 
-PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "programs": Programs, "getgroup": GetGroup, "getmarks": GetMarks, "gone": Gone}
+PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "programs": Programs, "getgroup": GetGroup, "getmarks": GetMarks, "wait": Wait, "gone": Gone}
 
 if __name__ == "__main__":
     if len(sys.argv) < 5 or sys.argv[1] not in ("1", "3"):

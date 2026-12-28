@@ -84,6 +84,40 @@ it.look.set()
 until(lambda: "was" not in it.programs["text"], "sees the old address")
 picture("ready-")
 
+# Sending files to DRIVE WAIT
+def tell(line):
+    got = fetch(line)
+    it.root.update()
+    return got
+
+
+mine = tempfile.mkdtemp()
+paths = [os.path.join(mine, name) for name in ("My Game.cmd", "note.txt", "empty.txt")]
+for path, content in zip(paths, (b"\x01GAME", b"ONE\nTWO\n", b"")):
+    with open(path, "wb") as file:
+        file.write(content)
+assert "Type DRIVE WAIT" in it.sending["text"] and it.cancel_button.instate(["disabled"])
+app.filedialog.askopenfilenames = lambda **more: paths
+it.send_button.invoke()
+assert errors.pop() == "empty.txt is empty." and not errors
+assert it.sending["text"] == "2 files to go. Type DRIVE WAIT on the TRS-80 to get them."
+assert tell("@W") == b"+0000001MYGAME/CMD  " == tell("@W")
+until(lambda: "is getting them" in it.sending["text"], "sees the TRS-80")
+picture("send-")
+assert tell("@SMYGAME/CMD") == b"+0000005\x01GAME" and tell("@DSMYGAME/CMD") == b"+0000000"
+assert tell("@W")[8:] == b"NOTE/TXT    " and tell("@SNOTE/TXT") == b"+0000008ONE\rTWO\r"
+questions = []
+app.messagebox.askyesno = lambda title, text, **more: questions.append(text) or True
+assert tell("@DTNOTE/TXT") == b"+0000000"
+until(lambda: it.server.outbox.items, "asks and sends it again")
+assert len(questions) == 1 and "NOTE/TXT" in questions[0]
+assert tell("@W") == b"+0000002NOTE/TXT    " and tell("@DSNOTE/TXT") and tell("@W") == b"+0000000"
+until(lambda: "is waiting for files" in it.sending["text"], "waits")
+it.send_button.invoke()
+errors.clear()
+it.cancel_button.invoke()
+assert tell("@W") == b"+0000000" and tell("@SNOTE/TXT")[:1] == b"-"
+
 # Google Drive stops and comes back
 os.rename(folder, folder + "x")
 it.look.set()

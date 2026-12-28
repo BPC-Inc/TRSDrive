@@ -33,10 +33,15 @@ import unicodedata
 # PUT.BAS asks "@EPANEL/BAS" whether that file is there: "+" and 7 digits, 0 or 1. Then it sends
 # "@PPANEL/BAS 5256", gets "+0000000", sends that many characters, and gets "+0000000" again.
 #
+# DRIVE WAIT asks "@W" whether someone at the computer sends a file: "+" and 7 digits, 0 for none, 1 for one, or
+# 2 if it may replace what's on the TRS-80's disk. After 1 and 2 comes its name, in 12 characters. "@SPANEL/BAS"
+# gets it, like "@G". "@DSPANEL/BAS" tells that it's saved. With T instead of the S one was there already, and
+# with N it couldn't be saved.
+#
 # It only touches what is right in that folder, and never destroys anything: a file that is replaced
 # goes to the folder OLD in it.
 
-VERSION = "0.12.1"
+VERSION = "0.13.1"
 PORT = 8089
 CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
 PAGE, ROW = 11, 58
@@ -226,6 +231,75 @@ class Files:
         return b"+%07d" % len(data) + data
 
 
+class Outbox:
+    """Files that someone at the computer sends to the TRS-80, until DRIVE WAIT has saved them."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.items = []         # a name, what's in it, and whether it may replace another
+        self.there = []         # those that were on the disk already
+        self.seen = None        # when the TRS-80 last asked
+
+    def add(self, path):
+        """Puts a file in it, as it is now. Gives its name on the TRS-80."""
+        with open(path, "rb") as file:
+            data = file.read(BIGGEST + 1)
+        with self.lock:
+            name = dos_name(os.path.basename(path), {item[0] for item in self.items + self.there})
+            data = for_trs80(name, data)
+            if not data:
+                raise Problem(f"{os.path.basename(path)} is empty.")
+            if len(data) > BIGGEST:
+                raise Problem(f"{os.path.basename(path)} is too big.")
+            self.items.append((name, data, False))
+        return name
+
+    def decide(self, replace):
+        """What to do with those that were there already. Gives their names."""
+        with self.lock:
+            there, self.there = self.there, []
+            if replace:
+                self.items += [(name, data, True) for name, data, _ in there]
+        return [item[0] for item in there]
+
+    def clear(self):
+        with self.lock:
+            self.items, self.there = [], []
+
+    def waiting(self):
+        """Whether the TRS-80 asked just now."""
+        return self.seen is not None and time.monotonic() - self.seen < 15
+
+    def serve(self, line, out):
+        """Answers DRIVE WAIT. Tells what happened, if that's worth telling."""
+        what, name = line[1:2], line[2:].strip().upper()
+        self.seen = time.monotonic()
+        with self.lock:
+            if what == "W":
+                first = self.items[0] if self.items else None
+            else:
+                result, name = (name[:1], name[1:]) if what == "D" else ("", name)
+                first = next((item for item in self.items if item[0] == name), None)
+                if what == "D" and first:
+                    self.items.remove(first)
+                    if result == "T":
+                        self.there.append(first)
+        if what == "W":
+            out.write(b"+0000000" if not first else f"+000000{2 if first[2] else 1}{first[0]:<12}".encode("ascii"))
+            return None
+        if what == "D":
+            out.write(b"+0000000")
+            return {"S": f"saved {name} on its disk", "T": f"has {name} on its disk already"}.get(
+                result, f"couldn't save {name}. Its screen tells why") if first else None
+        if not first: # not sent any more
+            out.write(b"-       " + f"{name[:12]} ISN'T SENT ANY MORE.".encode("ascii", "replace"))
+            return None
+        answer = b"+%07d" % len(first[1]) + first[1]
+        for at in range(0, len(answer), 8192):
+            out.write(answer[at:at + 8192])
+            self.seen = time.monotonic()
+        return f"gets {name}"
+
+
 class Handler(socketserver.StreamRequestHandler):
     timeout = 120 # a TRS-80 with a slow disk can take a while
 
@@ -243,8 +317,14 @@ class Handler(socketserver.StreamRequestHandler):
                     break
                 line += byte
             text = line.decode("ascii", "replace")
-            if text.startswith("@"):
-                log(f"{caller} {self.server.files.serve(text, self.rfile, self.wfile)}")
+            if text[:2] in ("@W", "@S", "@D"):
+                happened = self.server.outbox.serve(text, self.wfile)
+            elif text.startswith("@"):
+                happened = self.server.files.serve(text, self.rfile, self.wfile)
+            else:
+                return
+            if happened:
+                log(f"{caller} {happened}")
         except OSError as error:
             log(f"{caller}: {error}")
 
@@ -252,6 +332,10 @@ class Handler(socketserver.StreamRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = os.name != "nt" # on Windows this would let two run at once
     daemon_threads = True
+
+    def __init__(self, *arguments):
+        self.outbox = Outbox()
+        super().__init__(*arguments)
 
 
 def log(message):

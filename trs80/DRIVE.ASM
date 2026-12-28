@@ -6,6 +6,7 @@
 ;   DRIVE GET */BAS :1         gets a group of files, or with */* all of them
 ;   DRIVE PUT name             sends one file
 ;   DRIVE PUT */BAS:1          sends a group of files, or with :1 the whole disk
+;   DRIVE WAIT :1              saves what the PC sends, until BREAK
 ;
 ; The Model I has no lowercase, so everything on the screen is in capitals.
 
@@ -112,6 +113,9 @@ known:  and 0f0h
         ld de,w_send
         call word
         jr z,cmdput
+        ld de,w_wait
+        call word
+        jp z,cmdwait
 usage:  ld de,t_usage
         jp quitwith
 
@@ -168,6 +172,25 @@ cmdend: push af
         pop af
         jp c,abort              ; so that a JCL file stops too
         jp exit
+
+cmdwait: ld de,lname
+        call argument
+        push af
+        call skip
+        cp ' '
+        jr nc,cmdw1
+        pop af
+        jr z,cmdw2              ; no drive
+        ld hl,lname
+        call drivespec
+        jp c,usage
+        ld (target),a
+cmdw2:  call needaddr
+        jp c,cmdend
+        call waitfor
+        jp cmdend
+cmdw1:  pop af
+        jp usage
 
 ; The rest of the program is the full screen
 screen: ld a,1
@@ -1412,6 +1435,108 @@ ondrive1: ex de,hl
         ld (hl),0
         ret
 
+; ---- Waiting for files that the PC sends ----
+
+; Asks every 2 seconds whether there's a file, and tells what became of it, as the person sits at the
+; PC. Goes on when the PC is gone, as that may come back. Carry if the PC doesn't know about this
+waitfor: ld a,1
+        ld (waiting),a
+        ld a,'S'
+        ld (fetch),a
+        xor a
+        ld (stopped),a
+wait1:  xor a                   ; the line about waiting has to be there
+        ld (mood),a
+wait2:  ld a,(mood)
+        or a
+        jr nz,wait3
+        inc a
+        ld (mood),a
+        ld hl,t_waiting
+        call say
+wait3:  xor a
+        ld (header),a
+        ld hl,r_wait
+        ld de,request
+        call copy0
+        call ask
+        jr nc,wait4
+        ld a,(stopped)
+        or a
+        jp nz,waitend
+        ld a,(header)
+        cp '-'
+        ld hl,t_old
+        jp z,fail
+        ld a,2                  ; what's wrong is on the line now
+        ld (mood),a
+        jr wait6
+wait4:  ld hl,header+1
+        call num7
+        ld a,l
+        ld (replace),a          ; 1 for a file, 2 if it may replace one, 0 for none
+        or a
+        jr nz,wait7
+        call hangup
+        ld a,(mood)
+        cp 2
+        jr z,wait1              ; the PC is back
+wait6:  ld b,40
+wait5:  push bc
+        ld bc,3333
+        call pause
+        call stopkey
+        pop bc
+        jr c,waitend
+        djnz wait5
+        jr wait2
+wait7:  ld hl,rows
+        ld bc,pick
+        call recvn
+        jr c,wait8
+        call hangup
+        ld hl,rows
+        call rowname
+        ld hl,rname
+        ld de,lname
+        call copy0
+        ld a,(target)
+        or a
+        call nz,ondrive1
+        xor a
+        ld (reason),a
+        call getfile
+        jr c,wait8
+        ld a,'S'                ; saved
+        ld (reason),a
+wait8:  call nextline
+        ld a,(stopped)
+        or a
+        jr nz,waitend
+        ld a,(reason)
+        or a
+        jr z,wait9              ; the connection broke, so it tries again
+        ld hl,request
+        ld (hl),'@'
+        inc hl
+        ld (hl),'D'
+        inc hl
+        ld (hl),a
+        inc hl
+        ex de,hl
+        ld hl,rname
+        call copy0
+        call ask
+        call hangup
+        jp wait1
+wait9:  xor a
+        ld (mood),a
+        jr wait6
+waitend: ld hl,t_waited
+        call say
+        or a
+        ret
+
 ; ---- Getting and sending a file. Carry if it isn't done, and a message either way ----
 
 ; Gets rname from the PC and saves it as lname
@@ -1445,6 +1570,18 @@ there1: ld a,(hl)
         inc hl
         ld (hl),0
 there2: call close              ; it stays as it is until the new one is here
+        ld a,(waiting)
+        or a
+        jr z,there4
+        ld a,(replace)          ; the PC asks whether that's fine
+        cp 2
+        jr z,getit
+        ld a,'T'
+        ld (reason),a
+        ld hl,lname
+        ld de,t_already
+        jp fail2
+there4:
         ld a,(always)
         or a
         jr nz,getit
@@ -1458,7 +1595,8 @@ there3: call confirm
 getit:  ld hl,request
         ld (hl),'@'
         inc hl
-        ld (hl),'G'
+        ld a,(fetch)
+        ld (hl),a
         inc hl
         ex de,hl
         ld hl,rname
@@ -1550,6 +1688,10 @@ get6:   call remains
         ret
 
 getdisk: push af                ; A is the error
+        ld a,'N'
+        ld (reason),a
+        pop af
+        push af
         and 3fh
         cp 37                   ; the old one is protected, but the next file may be fine
         call z,another
@@ -2094,11 +2236,14 @@ fin4:   jr z,fin5
         djnz fin2
         ld a,(keys)
         and 04h                 ; BREAK
-        jr nz,fin6
+        jr nz,fin7
         dec e
         jr nz,fin1
         dec d
         jr nz,fin1
+        jr fin6
+fin7:   ld a,1
+        ld (stopped),a
 fin6:   pop de
         pop bc
         scf
@@ -2354,6 +2499,8 @@ stopkey: ld a,(keys)
         and 04h
         ret z
         call release
+        ld a,1
+        ld (stopped),a
         scf
         ret
 release: push bc                ; waits until it's up again and forgets about it
@@ -2642,6 +2789,8 @@ c_socket: defb 1,1,1,1
 w_get:  defb "GET",0
 w_put:  defb "PUT",0
 w_send: defb "SEND",0
+w_wait: defb "WAIT",0
+r_wait: defb "@W",0
 n_self: defb "DRIVE/CMD",ENTER
 t_title: defb "TRSDRIVE",0
 t_cloud: defb "GOOGLE DRIVE",0
@@ -2654,6 +2803,10 @@ t_all:  defb "*/*",0
 t_which: defb "MARK WHICH FILES, SUCH AS */BAS: ",0
 t_marked: defb "FILES MARKED: ",0
 t_enter: defb ". ENTER SENDS THEM.",0
+t_waiting: defb "WAITING FOR FILES FROM THE PC. BREAK STOPS.",0
+t_waited: defb "STOPPED WAITING.",0
+t_already: defb " IS ON THE DISK ALREADY.",0
+t_old:  defb "THE PC NEEDS A NEWER TRSDRIVE FOR THIS.",0
 t_entget: defb ". ENTER GETS THEM.",0
 t_ondrive: defb "SAVE THEM ON WHICH DRIVE (0-7)?",0
 t_filessaved: defb "FILES SAVED: ",0
@@ -2702,7 +2855,8 @@ t_usage: defb "DRIVE                   LIST OF FILES",ENTER
         defb "DRIVE GET */* :1        GET EVERYTHING",ENTER
         defb "DRIVE PUT NAME/EXT:1    SEND A FILE",ENTER
         defb "DRIVE PUT */BAS:1       SEND A GROUP",ENTER
-        defb "DRIVE PUT :1            SEND A WHOLE DISK",0
+        defb "DRIVE PUT :1            SEND A WHOLE DISK",ENTER
+        defb "DRIVE WAIT :1           TAKE WHAT THE PC SENDS",0
 
 ; ---- What changes ----
 
@@ -2715,6 +2869,10 @@ page:   defb 1,0
 pages:  defb 1
 nrows:  defb 0
 sel:    defb 0
+fetch:  defb 'G'                ; how to ask for a file: S for one that the PC sends
+waiting: defb 0                 ; 1 for DRIVE WAIT
+stopped: defb 0                 ; 1 if BREAK was pressed
+reason: defb 0                  ; what to tell the PC: S for saved, T for there already, N for not saved
 group:  defb 0                  ; 1 while it sends a group
 picks:  defb 0,0                ; how many places the list of names has, of files of the PC
 target: defb 0                  ; the drive for those, or 0 for any
@@ -2742,7 +2900,9 @@ next1:  equ sent+1
 togo:   equ next1+2
 goon:   equ togo+1              ; 1 if the next file may go better
 asking: equ goon+1
-total:  equ asking+2
+replace: equ asking+2
+mood:   equ replace+1            ; 1 if the line about waiting is on the screen, 2 if it's about what's wrong
+total:  equ mood+1
 done:   equ total+3
 doing:  equ done+3
 where:  equ doing+2
