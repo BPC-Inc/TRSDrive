@@ -34,7 +34,7 @@ def model1(path):
     assert len(code) < 0x7E0
     rom[0x3000:] = code.ljust(0x7E0, b"\xff") # the disks and the printer start at 37E0H
     # From 47DH are the places in its screen routine that LDOS jumps to
-    for address, label in ((0, "cold"), (0x46, "device"), (0x66, "cold"), (0x3E3, "keyboard"), (0x458, "screen"), (0x47D, "put2"),
+    for address, label in ((0, "cold"), (0x46, "device"), (0x66, "cold"), (0x3E3, "keyboard"), (0x3FB, "found"), (0x458, "screen"), (0x47D, "put2"),
                            (0x49A, "get"), (0x4A6, "put2"), (0x506, "control"), (0x58D, "nothing")):
         rom[address:address + 3] = b"\xc3" + labels[label].to_bytes(2, "little")
     rom[0x125] = 0x20 # there's an I here on a Model III

@@ -41,7 +41,7 @@ import unicodedata
 # It only touches what is right in that folder, and never destroys anything: a file that is replaced
 # goes to the folder OLD in it.
 
-VERSION = "0.13.1"
+VERSION = "0.14.0"
 PORT = 8089
 CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
 PAGE, ROW = 11, 58

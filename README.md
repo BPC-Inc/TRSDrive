@@ -5,7 +5,7 @@ from it and send files to it, without taking out the SD card.
 
 | | |
 |---|---|
-| `trs80/DRIVE.CMD` | on the TRS-80, with LDOS 5: lists the files, gets them and sends them |
+| `trs80/DRIVE.CMD` | on the TRS-80, with LDOS 5, NEWDOS/80 or DOSPLUS: lists the files, gets them and sends them |
 | `trs80/GET.BAS` | gets files in BASIC. You need it once, to get `DRIVE.CMD` |
 | `trs80/PUT.BAS` | sends files in BASIC, for what can't run `DRIVE` |
 | `windows/` | on a Windows PC in the same home: an app that gives them a folder that Google Drive keeps in sync |
@@ -26,7 +26,7 @@ too, with or without Google Drive.
 5. Only the first time: change `LOCALHOST` in line 30 of `trs80/GET.BAS` to the address that TRSDrive shows, and
    copy that file to the TRS-80 the way you're used to. With Disk BASIC, for example that of LDOS 5.3.1, type
    `BASIC RUN"GET/BAS"` and get `DRIVE/CMD`.
-6. From then on, type `DRIVE` at `LDOS Ready`.
+6. From then on, type `DRIVE` at `LDOS Ready`, `NEWDOS/80 READY` or `DOS PLUS`.
 
 Closing the window leaves TRSDrive running next to the clock. Right-click it there to quit. The PC has to be
 on and awake when the TRS-80 needs it.
@@ -41,6 +41,17 @@ Network & internet). The installer lets the TRS-80 through the firewall on priva
 4. Change `LOCALHOST` in line 30 of `GET.BAS` to the address that it shows. `DRIVE` asks for it by itself.
 
 ## DRIVE
+It works with:
+
+| | Model I | Model III |
+|---|---|---|
+| LDOS 5.3.1 | yes | yes |
+| NEWDOS/80 2.5, as on the hard disks for FreHD | yes | no |
+| DOSPLUS 3.5, as on the hard disks for FreHD | yes | no |
+
+Each of those hard disks needs its own copy of `DRIVE/CMD`. If FreHD's `IMPORT2` is on it, put `DRIVE.CMD` on the SD card and
+type `IMPORT2 DRIVE.CMD DRIVE/CMD:0`.
+
 `DRIVE` shows the files in Google Drive on the whole screen, the newest first.
 
 | Key | |
@@ -70,7 +81,7 @@ DRIVE WAIT :1
 
 The last two send a group and a whole disk, and `DRIVE GET */* :1` gets everything. When a file is there already, Y
 replaces it, N leaves it, A replaces this and all the others that are there, and BREAK stops. What isn't done stays marked on the screen, so ENTER
-goes on with it. A whole disk is every file but the `/SYS` ones of LDOS and empty ones. Hidden and protected
+goes on with it. A whole disk is every file but the `/SYS` ones of the DOS and empty ones. Hidden and protected
 programs, such as `BASIC/CMD`, are sent too, and the copies aren't hidden or protected. They all go to the same folder: a file of another disk with the same name takes the
 place of the first, which goes to `Replaced`.
 
@@ -123,5 +134,5 @@ under Actions, in the newest run. To make it yourself: `powershell -ExecutionPol
 | `python tests/test_app.py` | the window of the app |
 | `python tests/zipped.py` | the app with only Python, and whether everything it loads is signed |
 | `python tests/installed.py` | the installer, on a Windows computer to try things on |
-| `python tests/drive.py` | `DRIVE` under LDOS for the Model I or III, in the same emulator. It tells what it needs |
+| `python tests/drive.py` | `DRIVE` under LDOS for the Model I or III, and under NEWDOS/80 and DOSPLUS for the Model I, in the same emulator. It tells what it needs |
 | `python tests/ldos.py` | the BASIC programs under LDOS in [TRS-IO-Emulator](https://github.com/BPC-Inc/TRS-IO-Emulator), with or without the app. It tells what it needs |

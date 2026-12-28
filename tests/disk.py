@@ -1,4 +1,5 @@
-"""Reads and changes LDOS 5 disks for the emulator, of the kinds that MISOSYS's disks have: JV1 and JV3."""
+"""Reads and changes disks for the emulator: LDOS 5 disks of the kinds that MISOSYS's disks have, JV1 and JV3, and
+the hard disks for FreHD with NEWDOS/80 and DOSPLUS."""
 import os
 
 
@@ -19,7 +20,7 @@ class Disk:
                     assert flags & 3 == 0, "only sectors of 256 bytes"
                     self.places[track, sector] = 0x2200 + n * 256
             self.sectors, self.granule = 18, 6
-        self.directory = self.get(0, 0)[2]
+        self.directory, self.last, self.flags = self.get(0, 0)[2], self.sectors, 0
 
     def get(self, track, sector):
         at = self.places[track, sector]
@@ -35,7 +36,7 @@ class Disk:
 
     def entries(self):
         """The place, the name and the 32 bytes of each file."""
-        for sector in range(2, self.sectors):
+        for sector in range(2, self.last):
             for at in range(0, 256, 32):
                 entry = self.get(self.directory, sector)[at:at + 32]
                 if entry[0] & 0x90 == 0x10:
@@ -96,6 +97,10 @@ class Disk:
                 sector[place[1]] = 0
                 self.set(self.directory, place[0], sector)
 
+    def fill(self, size):
+        """Leaves room for about size bytes."""
+        self.write("FILLER", bytes(len(self.free()) * self.granule * 256 - size))
+
     def clear(self):
         """Leaves only what each disk has."""
         for name in self.names():
@@ -107,7 +112,8 @@ class Disk:
         tracks = 1 + max(track for track, _ in self.places)
         return [track * each + bit for track in range(tracks) for bit in range(each) if not table[track] >> bit & 1]
 
-    def write(self, name, data):
+    def write(self, name, data, last=False):
+        """With last, in the last free place of the directory."""
         self.kill(name)
         base, _, extension = name.partition("/")
         full = (base.ljust(8) + extension.ljust(3)).encode()
@@ -129,20 +135,72 @@ class Disk:
             granule = free[n // self.granule]
             self.set(*divmod(granule * self.granule + n % self.granule, self.sectors), padded[n * 256:n * 256 + 256])
         # 4296H, twice, is no password
-        entry = bytes([0x10, 0, 0, len(data) & 255, 0]) + full + b"\x96\x42\x96\x42" + size.to_bytes(2, "little")
+        entry = bytes([0x10, self.flags, 0, len(data) & 255, 0]) + full + b"\x96\x42\x96\x42" + size.to_bytes(2, "little")
         entry = (entry + extents).ljust(32, b"\xff")
         value = 0
         for character in full:
             value ^= character
             value = (value << 1 | value >> 7) & 255
-        for at in range(0, 256, 32):
-            for sector in range(2, self.sectors):
-                there = self.get(self.directory, sector)
-                if not there[at] & 0x10 and (sector, at) not in [(2, 0), (3, 0)]:
-                    there[at:at + 32] = entry
-                    self.set(self.directory, sector, there)
-                    return self.index((sector, at), value or 1)
+        places = [(at, sector) for at in range(0, 256, 32) for sector in range(2, self.last)]
+        if last:
+            places.sort(key=lambda place: (-place[1], -place[0]))
+        for at, sector in places:
+            there = self.get(self.directory, sector)
+            if not there[at] & 0x10 and (sector, at) not in [(2, 0), (3, 0)]:
+                there[at:at + 32] = entry
+                self.set(self.directory, sector, there)
+                return self.index((sector, at), value or 1)
         raise AssertionError("the directory is full")
+
+
+class HardDisk(Disk):
+    """One drive of the hard disks for FreHD: NEWDOS/80 2.5, with a head for each, or DOSPLUS 3.5, with 170 cylinders.
+    What they call a lump or a cylinder is a track here."""
+    def __init__(self, path, drive):
+        self.path, self.drive = path, drive
+        with open(path, "rb") as file:
+            header = file.read(256)
+            assert header[:2] == b"\x56\xcb", "not a hard disk"
+            self.newdos = header[0x40:0x46] == b"NEWDOS"
+            file.seek(0)
+            self.data = bytearray(file.read())
+        self.changed = set()
+        if self.newdos:
+            self.sectors, self.directory, self.flags = 176 if drive else 40, 4, 0x20
+        else:
+            self.sectors, self.directory, self.flags = 256, 85, 0
+        self.granule, self.last = self.sectors // 8, self.get(self.directory, 3)[20] # the size of DIR/SYS
+        assert self.get(self.directory, 0)[0xCB] == (0x82 if self.newdos else 0x35), "no directory here"
+
+    def place(self, track, sector):
+        n = track * self.sectors + sector
+        n = n // 32 * 256 + self.drive * 32 + n % 32 if self.newdos else n + self.drive * 170 * 256
+        return 256 + n * 256
+
+    def get(self, track, sector):
+        at = self.place(track, sector)
+        return self.data[at:at + 256]
+
+    def set(self, track, sector, data):
+        at = self.place(track, sector)
+        self.data[at:at + 256] = data
+        self.changed.add(at)
+
+    def save(self, path=None):
+        """Only what's changed, so that more than one drive can be."""
+        with open(path or self.path, "r+b") as file:
+            for at in sorted(self.changed):
+                file.seek(at)
+                file.write(self.data[at:at + 256])
+
+    def fill(self, size):
+        """Without a file, as that would need too many pieces."""
+        for granule in self.free()[size // (self.granule * 256):]:
+            self.mark(granule, True)
+
+    def free(self):
+        table = self.get(self.directory, 0)
+        return [track * 8 + bit for track in range(0xC0 if self.newdos else 170) for bit in range(8) if not table[track] >> bit & 1]
 
 
 if __name__ == "__main__":
