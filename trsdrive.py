@@ -33,6 +33,7 @@ import unicodedata
 # It only touches what is right in that folder, and never destroys anything: a file that is replaced
 # goes to the folder OLD in it.
 
+VERSION = "0.9.0"
 PORT = 8089
 CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
 PAGE, ROW = 11, 58
@@ -48,6 +49,10 @@ SKIPPED = (".gdoc", ".gsheet", ".gslides", ".gform", ".gdraw", ".gmap", ".gsite"
 
 class Problem(Exception):
     """Something to tell the person at the TRS-80."""
+
+
+class BadFolder(Exception):
+    """Something to tell the person who chooses the folder."""
 
 
 def plain(text):
@@ -124,10 +129,12 @@ class Files:
         return found
 
     def serve(self, line, stream, out):
-        """Answers a line. For a file that is sent, reads that from the stream."""
+        """Answers a line. For a file that is sent, reads that from the stream. Tells what happened."""
         try:
             if line[1:2] != "P":
-                return out.write(self.answer(line))
+                answer, happened = self.answer(line)
+                out.write(answer)
+                return happened
             name, size = self.check(line[2:])
             out.write(b"+0000000")
             data = stream.read(size)
@@ -136,8 +143,10 @@ class Files:
             with self.lock:
                 self.put(name, data)
             out.write(b"+0000000")
+            return f"saved {name}"
         except Problem as problem:
             out.write(b"-       " + str(problem).encode("ascii", "replace"))
+            return f"told {problem}"
 
     def check(self, text):
         """The name and the size of a file to come, if it's allowed."""
@@ -171,16 +180,15 @@ class Files:
             raise Problem("I CAN'T SAVE IT: " + plain(error.strerror or "")[:60])
 
     def answer(self, line):
-        try:
-            if line[1:2] == "E":
-                return b"+%07d" % (line[2:].strip().upper() in self.all())
-            if line[1:2] == "L":
-                return self.list(line[2:])
-            if line[1:2] == "G":
-                return self.get(line[2:].strip().upper())
-            raise Problem("I DON'T KNOW THAT.")
-        except Problem as problem:
-            return b"-       " + str(problem).encode("ascii", "replace")
+        """The answer, and what happened."""
+        name = line[2:].strip().upper()
+        if line[1:2] == "E":
+            return b"+%07d" % (name in self.all()), f"asked if {name} is there"
+        if line[1:2] == "L":
+            return self.list(line[2:]), "looked at the list"
+        if line[1:2] == "G":
+            return self.get(name), f"fetched {name}"
+        raise Problem("I DON'T KNOW THAT.")
 
     def list(self, page):
         # The newest first: that's most likely the one that was just put there
@@ -231,8 +239,7 @@ class Handler(socketserver.StreamRequestHandler):
                 line += byte
             text = line.decode("ascii", "replace")
             if text.startswith("@"):
-                self.server.files.serve(text, self.rfile, self.wfile)
-                log(f"{caller}: {text!r}")
+                log(f"{caller} {self.server.files.serve(text, self.rfile, self.wfile)}")
         except OSError as error:
             log(f"{caller}: {error}")
 
@@ -260,19 +267,46 @@ def read_config():
     try:
         with open(CONFIG, encoding="utf-8") as file:
             return json.load(file)
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError): # not there, or damaged
         return {}
 
 
-def setup(folder):
+def save_config(**changes):
+    config = {**read_config(), **changes}
+    with open(CONFIG + ".new", "w", encoding="utf-8") as file:
+        json.dump(config, file, indent=2)
+    os.replace(CONFIG + ".new", CONFIG) # so there's never half a file
+
+
+def usable_folder(folder):
+    """The full path of a folder that can be shared."""
     folder = os.path.abspath(os.path.expanduser(folder))
     if not os.path.isdir(folder):
-        sys.exit(f"There is no folder {folder}. Make it first.")
-    if os.path.dirname(folder) == folder or folder == os.path.expanduser("~"):
-        sys.exit("Everyone on the home network can use the files in it, so use a folder just for this.")
-    config = {**read_config(), "folder": folder}
-    with open(CONFIG, "w", encoding="utf-8") as file:
-        json.dump(config, file, indent=2)
+        raise BadFolder(f"There is no folder {folder}. Make it first.")
+    if os.path.dirname(folder) == folder or folder == os.path.expanduser("~") or os.path.basename(folder) == "My Drive":
+        raise BadFolder("Everyone on the home network can use the files in it, so use a folder just for this.")
+    return folder
+
+
+def programs(source, address):
+    """GET.BAS and PUT.BAS from the folder source, with the address of this computer filled in."""
+    result = {}
+    for name in ("GET", "PUT"):
+        with open(os.path.join(source, name + ".BAS"), encoding="ascii") as file:
+            text = file.read()
+        text, n = re.subn('(?m)^30 H\\$=".*"$', f'30 H$="{address}"', text)
+        if n != 1:
+            raise ValueError(f"{name}.BAS has no line 30 to change")
+        result[name + "/BAS"] = text.replace("\n", "\r").encode("ascii")
+    return result
+
+
+def setup(folder):
+    try:
+        folder = usable_folder(folder)
+    except BadFolder as problem:
+        sys.exit(str(problem))
+    save_config(folder=folder)
     names = Files(folder).all()
     print(f"The TRS-80 can use the files in {folder}" + (": " + ", ".join(names) if names else ". It's empty now.")
           + "\nNow run: python trsdrive.py")

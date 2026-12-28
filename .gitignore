@@ -3,3 +3,7 @@ __pycache__/
 *.rom
 *.dsk
 tests/out/
+
+build/
+dist/
+*.spec

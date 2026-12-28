@@ -1,0 +1,37 @@
+# Builds the installer for Windows and tries it out
+name: Windows
+on:
+  push:
+    paths: [trsdrive.py, "trs80/**", "windows/**", "tests/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Test trsdrive.py
+        run: python tests/test_trsdrive.py
+      - name: Get Inno Setup
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+      - name: Build
+        run: windows/build.ps1
+      - name: Test the window
+        run: python tests/test_app.py window.png
+      - name: Install it, use it, remove it
+        run: python tests/installed.py dist/TRSDrive-Setup.exe installed.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TRSDrive-Setup
+          path: |
+            dist/TRSDrive-Setup.exe
+            *.png
