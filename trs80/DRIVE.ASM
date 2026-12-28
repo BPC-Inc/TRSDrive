@@ -1,4 +1,5 @@
-; TRSDRIVE: gets files from the PC and sends files to it, on LDOS 5 for the Model I and III.
+; TRSDRIVE: gets files from the PC and sends files to it, on LDOS 5 for the Model I and III, and on
+; NEWDOS/80 2 and DOSPLUS 3.5 for the Model I.
 ; build.py makes DRIVE.CMD of this, with z80asm. trsdrive.py tells how the two talk.
 ;
 ;   DRIVE                      the list of files, full screen
@@ -16,7 +17,7 @@ dsp:    equ 0033h               ; shows A
 pause:  equ 0060h               ; BC times 15 microseconds
 cls:    equ 01c9h
 cursor: equ 4020h
-; LDOS, the same on both models
+; LDOS, the same on both models, and on NEWDOS/80 and DOSPLUS too
 exit:   equ 402dh
 abort:  equ 4030h
 error:  equ 4409h
@@ -37,6 +38,7 @@ ckdrv1: equ 44b8h               ; Z if there is a disk in drive C
 ckdrv3: equ 4209h
 osver1: equ 403eh               ; the version: 53H is 5.3
 osver3: equ 441fh
+ndver:  equ 4427h               ; NEWDOS/80 has 82H here. DOSPLUS has 35H at osver1
 
 card:   equ 31                  ; TRS-IO's port
 video:  equ 3c00h
@@ -79,7 +81,15 @@ start:  ld (cmdline),hl
         ld a,(osver3)
         jr known
 model1: ld hl,(high1)
+        ld a,(ndver)
+        cp 82h
+        jr z,other
         ld a,(osver1)
+        cp 35h
+        jr nz,known
+other:  ld a,1
+        ld (notldos),a
+        ld a,50h                ; fine too
 known:  and 0f0h
         cp 50h
         ld de,t_ldos
@@ -711,21 +721,32 @@ diskpage:
         or a
         jp nz,diskfill
         call saywait
-        ld a,(drive)
+        ld a,(notldos)
+        or a
+        jr z,diskp1
+        call readdir
+        jr nz,diskp3
+        jr diskp2
+diskp1: ld a,(drive)
         sub '0'
         ld c,a
 ckdrv:  call ckdrv1             ; this address and the next are changed for a Model III
-        ld hl,t_nodisk
+        jr z,diskp4
+nodisk: ld hl,t_nodisk
         ld de,drive             ; with a 0 after it
-        jp nz,fail2
-        ld a,(drive)
+        jp fail2
+diskp3: inc a                   ; readdir tells that there's no disk
+        jr z,nodisk
+        dec a
+        jp diskfail
+diskp4: ld a,(drive)
         sub '0'
         ld c,a
         ld b,1
         ld hl,buffer
 dodir:  call dodir1
         jp nz,diskfail
-        ; A list of where they are, in the order of the alphabet, comes after them
+diskp2: ; A list of where they are, in the order of the alphabet, comes after them
         ld hl,buffer
         ld de,18
 dir1:   ld a,(hl)
@@ -850,6 +871,111 @@ fill4:  push bc
         pop bc
         djnz fill4
         jp fixsel
+
+; Does what dodir does, for NEWDOS/80 and DOSPLUS: their directory looks the same, but they have no
+; routine that gives it. NZ if it can't, and then A is the error, or FFH if there's no disk
+readdir:
+        ld a,(drive)
+        ld (n_dirdrv),a
+        ld hl,n_dir             ; NEWDOS/80 opens it like any file
+        ld de,fcb
+        call fspec
+        ld hl,secbuf
+        ld b,0
+        call open
+        jr z,readd2
+        and 3fh
+        cp 25                   ; not allowed: DOSPLUS never does
+        jr nz,readd1
+        xor a                   ; the first sector of the disk tells where the directory is
+        call direct
+        call readsec
+        jr nz,readd1
+        ld a,(secbuf+2)
+        call direct
+readd2: call readsec            ; which space and which places are in use
+        call z,readsec
+        ret nz
+        ld de,buffer
+        ld bc,2*256+34          ; B is this sector, and C where it ends
+readd3: push bc
+        push de
+        call readsec
+        pop de
+        pop bc
+        ret nz
+        ld a,b
+        cp 3
+        jr nz,readd4
+        ld a,(secbuf+20)        ; this one starts with DIR/SYS, so here's its size
+        cp 35
+        jr nc,readd4
+        ld c,a
+readd4: push bc
+        ld hl,secbuf
+        ld b,8
+readd5: push bc
+        push hl
+        ld a,(hl)
+        and 0d0h
+        cp 10h
+        jr nz,readd6
+        ld bc,16
+        ldir
+        inc hl                  ; past the passwords
+        inc hl
+        inc hl
+        inc hl
+        ldi
+        ldi
+readd6: pop hl
+        ld bc,32
+        add hl,bc
+        pop bc
+        djnz readd5
+        pop bc
+        inc b
+        ld a,b
+        cp c
+        jr c,readd3
+        ld a,0ffh
+        ld (de),a
+        xor a
+        ret
+readd1: or 0ffh
+        ret
+; Makes an FCB for what's on the disk from track A, which isn't for a file. It's only for reading,
+; and never closed
+direct: push af
+        ld hl,fcb
+        ld de,fcb+1
+        ld (hl),0
+        ld bc,14
+        ldir
+        ld (hl),0ffh
+        ld bc,17
+        ldir
+        pop af
+        ld l,a
+        ld h,31                 ; as long as can be
+        ld (fcb+14),hl          ; where it starts
+        ld a,80h
+        ld (fcb),a
+        ld hl,secbuf
+        ld (fcb+3),hl
+        ld a,(drive)
+        sub '0'
+        ld (fcb+6),a
+        ld a,34
+        ld (fcb+12),a           ; sectors
+        ret
+; Reads the next sector to secbuf. Those of the directory have a mark, which is error 6
+readsec: ld de,fcb
+        call read
+        ret z
+        and 3fh
+        cp 6
+        ret
 
 ; Carry if the name of file DE comes before that of HL
 before: push bc
@@ -1553,6 +1679,23 @@ getfile:
         and 3fh
         cp 24                   ; file not in directory
         jr z,getit
+        ld c,a
+        ld a,(notldos)          ; DOSPLUS looks on all drives and stops at one without a disk
+        or a
+        jr z,getfil3
+        ld hl,lname
+getfil1: ld a,(hl)
+        cp ':'
+        jr z,getfil3
+        or a
+        jr z,getfil2
+        inc hl
+        jr getfil1
+getfil2: ex de,hl               ; so look just on drive 0
+        ld a,'0'
+        call ondrive1
+        jr getfile
+getfil3: ld a,c
         jp diskfail
 there:  ld hl,lname             ; the new one goes to the same drive
 there1: ld a,(hl)
@@ -1677,6 +1820,15 @@ get6:   call remains
         jr nz,getmore
         ld a,(total)            ; how much of the last sector is used
         ld (fcb+8),a
+        or a
+        jr z,get7
+        ld a,(notldos)          ; LDOS counts that sector, and the others don't
+        or a
+        jr z,get7
+        ld hl,(fcb+12)
+        dec hl
+        ld (fcb+12),hl
+get7:
         ld de,fcb
         call close
         jr nz,getdisk
@@ -1751,7 +1903,15 @@ putopen: ld hl,fcb+1            ; LDOS lets its own programs only run. This is j
         ld (hl),a
         ld a,(fcb+8)
         ld de,(fcb+12)
-        call sizeof
+        ld hl,notldos
+        inc (hl)
+        dec (hl)
+        jr z,puto1
+        inc de                  ; as LDOS would have it
+        or a
+        jr nz,puto1
+        dec de
+puto1:  call sizeof
         ld (total),hl
         ld a,c
         ld (total+2),a
@@ -1982,10 +2142,21 @@ parse:  ld a,(lname)
         cp '*'                  ; that's a device
         jr z,parse1
         ld hl,lname
+        ld de,parsing
+        call copy0
+        ex de,hl
+        ld (hl),ENTER           ; NEWDOS/80 goes past a 0
+        ld hl,parsing
         ld de,fcb
         call fspec
         jr nz,parse1
-        cp '!'                  ; is there more after it?
+        ld b,a
+        ld a,(notldos)
+        or a
+        ld a,b
+        jr z,parse2
+        ld a,(hl)               ; the others don't give it in A
+parse2: cp '!'                  ; is there more after it?
         jr nc,parse1
         or a
         ret
@@ -2792,6 +2963,8 @@ w_send: defb "SEND",0
 w_wait: defb "WAIT",0
 r_wait: defb "@W",0
 n_self: defb "DRIVE/CMD",ENTER
+n_dir:  defb "DIR/SYS:"
+n_dirdrv: defb "0",ENTER
 t_title: defb "TRSDRIVE",0
 t_cloud: defb "GOOGLE DRIVE",0
 t_disk: defb "DISK IN DRIVE ",0
@@ -2846,7 +3019,7 @@ t_nosave: defb "I CAN'T KEEP THE ADDRESS:",0
 t_first1: defb "   WHICH PC HAS YOUR FILES?",0
 t_first2: defb "   THE TRSDRIVE WINDOW ON THE PC SHOWS ITS ADDRESS, SUCH AS",0
 t_first3: defb "   192.168.1.23. YOU ONLY HAVE TO TYPE IT ONCE.",0
-t_ldos: defb "DRIVE NEEDS LDOS 5.",0
+t_ldos: defb "DRIVE NEEDS LDOS 5, OR ON A MODEL I NEWDOS/80 2 OR DOSPLUS 3.5.",0
 t_memory: defb "THERE ISN'T ENOUGH MEMORY FOR DRIVE.",0
 t_usage: defb "DRIVE                   LIST OF FILES",ENTER
         defb "DRIVE GET NAME/EXT      GET A FILE",ENTER
@@ -2861,6 +3034,7 @@ t_usage: defb "DRIVE                   LIST OF FILES",ENTER
 ; ---- What changes ----
 
 model3: defb 0
+notldos: defb 0                 ; 1 for NEWDOS/80 and DOSPLUS
 full:   defb 0                  ; 1 for the full screen
 view:   defb 0                  ; 0 for the files of the PC, 1 for those on the disk
 drive:  defb "0.",0
@@ -2916,7 +3090,8 @@ request: equ header+8
 rname:  equ request+48
 lname:  equ rname+26
 newhost: equ lname+28
-errtext: equ newhost+40
+parsing: equ newhost+40
+errtext: equ parsing+28
 fcb:    equ errtext+62
 rows:   equ fcb+32
 stack:  equ rows+rowlen*perpage+300

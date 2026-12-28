@@ -1,8 +1,11 @@
-"""Runs DRIVE under LDOS 5.3.1 in the emulator and checks what it does, on the screen and on the disks:
+"""Runs DRIVE in the emulator and checks what it does, on the screen and on the disks:
 
   python tests/drive.py MODEL EMULATOR ROM LDOS-DISK [PART...]
+  python tests/drive.py newdos EMULATOR ROM NEWDOS25 FREHD.ROM [PART...]
+  python tests/drive.py dosplus EMULATOR ROM DOSPLS35 FREHD.ROM [PART...]
 
-MODEL is 1 or 3. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
+The first is for LDOS 5.3.1, and MODEL is 1 or 3. The others are for a Model I that starts from FreHD with NEWDOS/80 2.5
+or DOSPLUS 3.5: the files are from the SD card for it, https://trs-80.com.au/trs80/downloads.htm. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
@@ -11,16 +14,18 @@ Linux only. See machine.py for what it needs.
 """
 import os, random, re, shutil, socket, sys, threading, time
 
-from machine import HERE, Disk, Machine
+from machine import HERE, Disk, HardDisk, Machine, freehd
 os.environ["TRSDRIVE_CONFIG"] = os.devnull
 import trsdrive
 
 BIN = random.Random(1)
+READY = {"ldos": "LDOS Ready", "newdos": "NEWDOS/80 READY", "dosplus": "DOS PLUS"}
 LDOS_ONLY = ("TED/CMD", "BACKUP/CMD", "FORMAT/CMD", "PATCH/CMD", "DATECONV/CMD") # not needed here
 
 
 class Test:
-    def __init__(self, part, number, model, emulator, rom, disk):
+    def __init__(self, part, number, model, emulator, rom, disk, frehd=None):
+        self.dos = model if frehd else "ldos"
         self.out = os.path.join(HERE, "out", f"drive{model}-{part}")
         shutil.rmtree(self.out, ignore_errors=True)
         self.folder = os.path.join(self.out, "folder")
@@ -29,11 +34,19 @@ class Test:
         trsdrive.log = self.log.append
         self.serve()
         self.address = f"127.0.0.1:{self.port}"
-        self.disks = [os.path.join(self.out, name) for name in ("0.dsk", "1.dsk")]
-        self.disk, self.model = disk, model
-        system, data = Disk(disk), Disk(disk)
-        for name in LDOS_ONLY:
-            system.kill(name)
+        self.disk, self.model = disk, 1 if frehd else model
+        if frehd:
+            disks = freehd(self.out, disk, frehd)
+            system, data = self.after()
+            if part != "programs":
+                for name in system.names(): # DOSPLUS starts with some, and TRAP/CMD is protected
+                    if not name.endswith(("/SYS", "/CFG")) and name not in ("M1DPBOOT/CMD", "TRAP/CMD"):
+                        system.kill(name)
+        else:
+            disks = self.disks = [os.path.join(self.out, name) for name in ("0.dsk", "1.dsk")]
+            system, data = Disk(disk), Disk(disk)
+            for name in LDOS_ONLY:
+                system.kill(name)
         with open(os.path.join(HERE, "..", "trs80", "DRIVE.CMD"), "rb") as file:
             self.program = file.read()
         if part != "screen":
@@ -41,21 +54,36 @@ class Test:
         system.write("DRIVE/CMD", self.program)
         data.clear()
         self.prepare(system, data)
-        system.save(self.disks[0])
-        data.save(self.disks[1])
-        self.machine = m = Machine(model, emulator, rom, self.disks, self.out, 100 + model * 10 + number)
+        if frehd:
+            system.save()
+            data.save()
+        else:
+            system.save(self.disks[0])
+            data.save(self.disks[1])
+        screen = 100 + 20 * {1: 0, 3: 1, "newdos": 2, "dosplus": 3}[model] + number
+        self.machine = m = Machine(self.model, emulator, rom, disks, self.out, screen)
+        m.ready = READY[self.dos]
         self.type, self.until, self.key = m.type, m.until, m.key
         try:
-            self.until("Time ?")
-            self.type("\n")
-            self.until("LDOS Ready")
+            if frehd:
+                m.freehd()
+            else:
+                self.until("Time ?")
+                self.type("\n")
+            self.until("READY")
             getattr(self, part)()
         except BaseException:
             m.picture("failed.png")
             raise
         finally:
             m.stop()
-        getattr(self, part + "_after", lambda *_: None)(Disk(self.disks[0]), Disk(self.disks[1]))
+        getattr(self, part + "_after", lambda *_: None)(*self.after())
+
+    def after(self):
+        """Both disks as they are now."""
+        if self.dos == "ldos":
+            return Disk(self.disks[0]), Disk(self.disks[1])
+        return tuple(HardDisk(os.path.join(self.out, "hard4-0"), drive) for drive in (0, 1))
 
     def serve(self, port=0):
         self.server = trsdrive.Server(("127.0.0.1", port), trsdrive.Handler)
@@ -78,14 +106,14 @@ class Test:
             return file.read()
 
     def command(self, line, expect, seconds=60):
-        """Types a command at LDOS Ready, after clearing the screen."""
+        """Types a command when the DOS is ready, after clearing the screen."""
         time.sleep(.7) # LDOS doesn't notice keys right away
         self.type("cls\n")
         time.sleep(.7)
         self.type(line + "\n")
         self.until(expect, seconds)
         end = time.monotonic() + 20
-        while not self.machine.screen().rstrip("_ \n").endswith("LDOS Ready"):
+        while not self.machine.screen().rstrip("_ \n").endswith("READY"):
             assert time.monotonic() < end, "it doesn't stop"
             time.sleep(.2)
 
@@ -145,7 +173,7 @@ class Screen(Test):
         text = self.until("DRIVE/CMD")
         assert "SYS0" not in text
         self.type("1")
-        text = self.until("APPLE/TXT")
+        text = self.until(" > APPLE/TXT")
         assert " > APPLE/TXT" in text and "PAGE 1 OF 2" in text, text
         names = [row.split()[0] for row in text.replace(">", " ").split("\n")[2:13]]
         assert names == sorted(names), names
@@ -157,20 +185,20 @@ class Screen(Test):
         self.until(" > ZEBRA/BAS")
         self.key("Return")
         self.until("SENT ZEBRA/BAS")
-        self.type("5")
-        text = self.until("THERE'S NO DISK IN DRIVE 5.")
+        self.type("7")
+        text = self.until("THERE'S NO DISK IN DRIVE 7.")
         assert "APPLE" not in text, text
         self.type("g")
         self.until(" > ZEBRA/BAS") # the newest
         self.type("q")
-        self.until("LDOS Ready")
+        self.until("READY")
         self.type("drive\n") # it knows the address now
         self.until("PAGE 1 OF 2")
         self.type("a")
         self.until("ADDRESS OF THE PC: " + self.address + "_")
         self.key("Escape")
         self.type("q")
-        self.until("LDOS Ready")
+        self.until("READY")
 
     def screen_after(self, system, data):
         program = system.read("DRIVE/CMD")
@@ -184,7 +212,7 @@ class Driver(Screen):
     """The keys with KI/DVR of LDOS, which gives another code for some and repeats them itself."""
     def driver(self):
         m = self.machine
-        self.command("set *ki to ki/dvr", "LDOS Ready")
+        self.command("set *ki to ki/dvr", "READY")
         self.command("device", "*KI")
         self.type("drive\n")
         self.until("PAGE 1 OF 2")
@@ -210,7 +238,7 @@ class Driver(Screen):
         time.sleep(.6)
         assert "SAVE AS" not in m.screen(), "BREAK doesn't work"
         self.key("Escape")
-        self.until("LDOS Ready")
+        self.until("READY")
 
     def driver_after(self, system, data):
         pass
@@ -246,17 +274,19 @@ class Typos(Test):
         data.write("EMPTY/TXT", b"")
 
     def typos(self):
+        absent = {"ldos": "File not in directory", "newdos": "FILE NOT IN DIRECTORY", "dosplus": "Gat read error"}[self.dos]
         self.command("drive get nothere/bas", "NOTHERE/BAS ISN'T THERE ANY MORE.")
         self.command("drive get", "DRIVE GET NAME/EXT")
         self.command("drive frob x", "DRIVE GET NAME/EXT")
-        self.command("drive put nothere/bas", "NOTHERE/BAS File not in directory")
+        self.command("drive put nothere/bas", "NOTHERE/BAS " + absent)
         self.command("drive put empty/txt:1", "EMPTY/TXT:1 IS EMPTY.")
         self.command("drive put */bas", "ADD THE DRIVE, SUCH AS */BAS:1.")
         self.command("drive put */bas:1", "THERE ARE NO FILES LIKE THAT.")
         self.command("drive put a*b:1", "THAT ISN'T A NAME FOR A FILE.")
         self.command("drive put :9", "THAT ISN'T A NAME FOR A FILE.")
-        self.command("drive put :5", "THERE'S NO DISK IN DRIVE 5.")
-        self.command("drive get a/bin 1bad", "llegal file name")
+        self.command("drive put nothere/bas:1", "NOTHERE/BAS:1 " + ("Gat" in absent and "File not in directory" or absent))
+        self.command("drive put :7", "THERE'S NO DISK IN DRIVE 7.")
+        self.command("drive get a/bin 1bad", {"ldos": "llegal file name", "newdos": "BAD FILESPEC", "dosplus": "SAVED 1BAD:0"}[self.dos])
 
 
 class Replace(Test):
@@ -265,26 +295,26 @@ class Replace(Test):
         self.put("a.bin", b"\0NEW ONE")
         self.put("huge.bin", BIN.randbytes(60000))
         data.write("OLD/BIN", b"\0OLD ONE" * 100)
-        data.write("FILLER", bytes(len(data.free()) * data.granule * 256 - 50000)) # more than fits in memory
+        data.fill(50000) # more than fits in memory
 
     def replace(self):
         self.type("drive get a/bin old/bin:1\n")
         self.until("OLD/BIN:1 IS ON THE DISK. REPLACE IT (Y/N)?")
         self.type("n")
-        self.until("NOT REPLACED.\n\nLDOS Ready")
+        self.until("NOT REPLACED.\nREADY")
         self.command("drive put old/bin:1", "SENT OLD/BIN")
         self.type("drive get a/bin old/bin\n") # finds it on drive 1
         self.until("OLD/BIN:1 IS ON THE DISK. REPLACE IT (Y/N)?")
         self.type("y")
-        self.until("SAVED OLD/BIN:1\n\nLDOS Ready")
+        self.until("SAVED OLD/BIN:1\nREADY")
         self.type("drive put old/bin:1\n")
         self.until("OLD/BIN IS THERE. REPLACE IT AND KEEP THE OLD ONE (Y/N)?")
         self.type("y")
-        self.until("SENT OLD/BIN\n\nLDOS Ready")
-        self.command("drive get huge/bin huge/bin:1", "NOT SAVED: Disk space full")
+        self.until("SENT OLD/BIN\nREADY")
+        self.command("drive get huge/bin huge/bin:1", "NOT SAVED: " + {"ldos": "Disk space full", "newdos": "DISKETTE SPACE FULL", "dosplus": "Disk space full"}[self.dos])
 
     def replace_after(self, system, data):
-        assert data.names() == ["BOOT/SYS", "DIR/SYS", "FILLER", "OLD/BIN"], data.names()
+        assert set(data.names()) - {"FILLER"} == {"BOOT/SYS", "DIR/SYS", "OLD/BIN"}, data.names()
         assert data.read("OLD/BIN") == b"\0NEW ONE" == self.on_pc("OLD.BIN")
         kept = os.listdir(os.path.join(self.folder, "Replaced"))
         assert len(kept) == 1 and self.on_pc("Replaced/" + kept[0]) == b"\0OLD ONE" * 100
@@ -296,7 +326,7 @@ class Group(Test):
         self.files = {f"G{n}/BAS": b"\xff" + BIN.randbytes(300 * n) for n in range(1, 5)}
         self.files.update({"GAME/CMD": BIN.randbytes(9000), "NOTES": b"\0NOTES", "G1/TXT": b"\0TXT"})
         for name, content in self.files.items():
-            data.write(name, content)
+            data.write(name, content, last=name in ("NOTES", "G4/BAS"))
         data.write("NOTHING/BAS", b"")
         self.put("G2.BAS", b"\0OLD 2")
         self.put("G3.BAS", b"\0OLD 3")
@@ -311,7 +341,7 @@ class Group(Test):
         self.type("n")
         self.until("G3/BAS IS THERE.")
         self.type("y")
-        self.until("FILES SENT: 3   NOT SENT: 1\n\nLDOS Ready")
+        self.until("FILES SENT: 3   NOT SENT: 1\nREADY")
         self.machine.picture("group.png")
         self.sent("G1/BAS", "G3/BAS", "G4/BAS")
         assert self.on_pc("G2.BAS") == b"\0OLD 2"
@@ -321,7 +351,7 @@ class Group(Test):
         self.type("drive put :1\n")
         self.until("G1/BAS IS THERE.")
         self.type("a")
-        text = self.until("FILES SENT: 7   NOT SENT: 1\n\nLDOS Ready")
+        text = self.until("FILES SENT: 7   NOT SENT: 1\nREADY")
         assert "NOTHING/BAS:1 IS EMPTY." in text, text
         self.sent(*self.files)
         kept = os.listdir(os.path.join(self.folder, "Replaced"))
@@ -406,25 +436,26 @@ class Marks(Test):
         for name in self.names:
             assert self.on_pc(name.replace("/", ".")) == b"\0" + name.encode() * 100, name
         self.type("q")
-        self.until("LDOS Ready")
+        self.until("READY")
 
 
 class Programs(Test):
     """The programs of LDOS itself: some are hidden, and all may only be run."""
     def programs(self):
+        self.other = {"ldos": "PR/FLT", "newdos": "EXTPDAPP/DAT", "dosplus": "KI/DVR"}[self.dos]
         self.command("drive put */cmd:0", "FILES SENT: ")
         assert "NOT SENT" not in self.machine.screen(), self.machine.screen()
-        self.command("drive put pr/flt:0", "SENT PR/FLT")
+        self.command(f"drive put {self.other.lower()}:0", "SENT " + self.other)
         self.command("drive get basic/cmd copy/cmd:1", "SAVED COPY/CMD:1")
 
     def programs_after(self, system, data):
-        names = [name for name in system.names() if name.endswith("/CMD")] + ["PR/FLT"]
+        names = [name for name in system.names() if name.endswith("/CMD")] + [self.other]
         assert {"BASIC/CMD", "DRIVE/CMD"} < set(names), names
         assert len(names) == len(os.listdir(self.folder)), names
         for name in names:
             assert self.on_pc(name.replace("/", ".")) == system.read(name), name
         assert data.read("COPY/CMD") == system.read("BASIC/CMD")
-        before = {name: bytes(entry[:22]) for _, name, entry in Disk(self.disk).entries()}
+        before = {name: bytes(entry[:22]) for _, name, entry in (Disk(self.disk) if self.dos == "ldos" else HardDisk(self.disk, 0)).entries()}
         for _, name, entry in system.entries():
             assert name == "DRIVE/CMD" or before[name][16:22] == bytes(entry[16:22]), name # still protected
 
@@ -438,7 +469,8 @@ class GetGroup(Test):
         self.put("NOTHING.TXT", b"")
         for name in "G2/BAS", "G3/BAS", "GAME/CMD":
             data.write(name, b"\0OLD")
-        self.put("SOLE.CMD" if self.model == 1 else "LOG.CMD", b"\0NEW")
+        self.protected = {1: "SOLE/CMD", 3: "LOG/CMD"}[self.model] if self.dos == "ldos" else "TRAP/CMD"
+        self.put(self.protected.replace("/", "."), b"\0NEW")
 
     def getgroup(self):
         self.type("drive get g?/bas :1\n")
@@ -446,7 +478,7 @@ class GetGroup(Test):
         self.type("n")
         self.until("G3/BAS:1 IS ON")
         self.type("y")
-        self.until("FILES SAVED: 8   NOT SAVED: 1\n\nLDOS Ready")
+        self.until("FILES SAVED: 8   NOT SAVED: 1\nREADY")
         self.command("drive get notes :1", "SAVED NOTES:1")
         self.command("drive get */zip :1", "THERE ARE NO FILES LIKE THAT.")
         self.command("drive get */bas :9", "THAT ISN'T A NAME FOR A FILE.")
@@ -456,9 +488,11 @@ class GetGroup(Test):
         self.type("drive get */*:1\n")
         self.until("IS ON THE DISK. REPLACE")
         self.type("a")
-        text = self.until("FILES SAVED: 12   NOT SAVED: 1\n\nLDOS Ready", 40)
+        text = self.until("FILES SAVED: 12   NOT SAVED: 1\nREADY", 40)
         assert "NOTHING/TXT IS EMPTY." in text, text
-        # A program of LDOS on drive 0 can't be replaced, but the rest can
+        if self.dos == "newdos": # it has passwords off
+            return
+        # A program of the DOS on drive 0 can't be replaced, but the rest can
         self.type("cls\n")
         time.sleep(.7)
         self.type("drive get */cmd\n")
@@ -562,7 +596,7 @@ class GetMarks(Test):
         self.type("s") # and the disk still works
         self.until("DRIVE/CMD")
         self.type("q")
-        self.until("LDOS Ready")
+        self.until("READY")
 
     def getmarks_after(self, system, data):
         for name, content in self.files.items():
@@ -616,13 +650,13 @@ class Wait(Test):
         self.machine.run("xdotool", "keydown", "Escape")
         time.sleep(3)
         self.machine.run("xdotool", "keyup", "Escape")
-        self.until("LDOS Ready")
+        self.until("READY")
         # As version 0.12 answers
         self.server.outbox.serve = lambda line, out: out.write(b"-       I DON'T KNOW THAT.") and None
         time.sleep(2)
         self.type("drive wait\n") # without cls, as LDOS misses keys while the disk starts again
         self.until("THE PC NEEDS A NEWER TRSDRIVE FOR THIS.")
-        self.until("THIS.\n\nLDOS Ready")
+        self.until("THIS.\nREADY")
 
     def wait_after(self, system, data):
         assert data.read("MYGAME/CMD") == self.new
@@ -650,7 +684,7 @@ class Gone(Test):
         time.sleep(1)
         peer.close()
         self.until("THE CONNECTION BROKE.")
-        self.command("cls", "LDOS Ready")
+        self.command("cls", "READY")
         self.type("drive\n")
         peer, _ = halfway.accept()
         self.until("ONE MOMENT...")
@@ -669,7 +703,7 @@ class Gone(Test):
         self.type("r")
         self.until("PAGE 1 OF 1")
         self.type("q")
-        self.until("LDOS Ready")
+        self.until("READY")
 
     def gone_after(self, system, data):
         assert data.read("OLD/BIN") == b"\0OLD ONE" * 100, "the old one is still there"
@@ -678,14 +712,17 @@ class Gone(Test):
 PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "programs": Programs, "getgroup": GetGroup, "getmarks": GetMarks, "wait": Wait, "gone": Gone}
 
 if __name__ == "__main__":
-    if len(sys.argv) < 5 or sys.argv[1] not in ("1", "3"):
+    dos = sys.argv[1:2] and sys.argv[1] in ("newdos", "dosplus")
+    count = 6 if dos else 5
+    if len(sys.argv) < count or not dos and sys.argv[1] not in ("1", "3"):
         sys.exit(__doc__)
-    model, paths, parts = int(sys.argv[1]), [os.path.abspath(path) for path in sys.argv[2:5]], sys.argv[5:] or list(PARTS)
+    model, paths = sys.argv[1] if dos else int(sys.argv[1]), [os.path.abspath(path) for path in sys.argv[2:count]]
+    parts = sys.argv[count:] or [part for part in PARTS if not dos or part != "driver"] # that one is about LDOS
     if len(parts) == 1:
         PARTS[parts[0]](parts[0], list(PARTS).index(parts[0]), model, *paths)
-        print(f"PASS: Model {'I' * model}, {parts[0]}")
+        print(f"PASS: {READY[model].removesuffix(' READY') if dos else 'Model ' + 'I' * model}, {parts[0]}")
     else:
         import subprocess
-        running = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:5], part]) for part in parts]
+        running = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:count], part]) for part in parts]
         if any([process.wait() for process in running]):
             sys.exit("FAILED. See tests/out.")

@@ -103,6 +103,13 @@ kb1:    ld a,(bc)
         jp p,kb1
         xor a
         ret
+; DOSPLUS looks for a key itself and only comes here, with the row in D and its bits in E
+found:  ld a,d
+        add a,a
+        add a,a
+        add a,a
+        ld d,a
+        ld a,e
 kb2:    dec d
 kb3:    inc d
         rrca
