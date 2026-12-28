@@ -43,6 +43,19 @@ found = [line.strip() for line in found if line.strip()]
 print("\n".join(line for line in found if "ython" in line))
 bad = [line for line in found if not line.startswith("Valid|")]
 assert any("_tkinter" in line for line in found) and any("_ctypes" in line for line in found), found
+subprocess.run(start, env=environment, check=True, timeout=30) # a second copy only shows the first
+assert running.poll() is None and fetch("@L1")
+with open(config) as file:
+    about = json.load(file)
+about["running"][0] = "0.1"
+with open(config, "w") as file: # as if the one that runs were an old version
+    json.dump(about, file)
+old, running = running, subprocess.Popen(start, env=environment)
+old.wait(30)
+end = time.monotonic() + 30
+while fetch("@L1") is None:
+    assert running.poll() is None and time.monotonic() < end, "the new one doesn't take over"
+    time.sleep(.3)
 subprocess.run(start + ["--quit"], env=environment, check=True, timeout=30)
 running.wait(15)
 assert fetch("@L1") is None, "it still runs"

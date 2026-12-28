@@ -56,7 +56,7 @@ class App:
 
     def build(self):
         self.root = root = tk.Tk()
-        root.title("TRSDrive")
+        root.title(f"TRSDrive {trsdrive.VERSION}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         if system.WINDOWS:
             root.iconbitmap(default=ICON)
@@ -374,16 +374,23 @@ class App:
 
 
 def main():
-    if "--quit" in sys.argv:
-        # The installer waits for this, as it can't replace a program that runs
+    def stop_other():
         end = time.monotonic() + 15
         while system.tell_other("quit") and time.monotonic() < end:
             time.sleep(0.3)
-        return
+
+    if "--quit" in sys.argv: # the installer waits for this, as it can't replace a program that runs
+        return stop_other()
+    # A copy that runs already only has to show itself, but another version makes place for this one
+    this = [trsdrive.VERSION, HERE]
+    if trsdrive.read_config().get("running") != this:
+        stop_other()
     if system.tell_other("show"):
         return
     system.sharp()
-    App(hidden="--hidden" in sys.argv).root.mainloop()
+    app = App(hidden="--hidden" in sys.argv)
+    app.save(running=this)
+    app.root.mainloop()
 
 
 if __name__ == "__main__":
