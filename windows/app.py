@@ -33,6 +33,7 @@ class App:
         self.todo = queue.Queue()       # things other threads want done on this one
         self.server = self.tray = None
         self.address, self.public, self.drive = "?", False, None
+        self.asking = False             # whether to replace files on the TRS-80
         self.problem = None             # what's wrong with the folder or the port
         self.config = trsdrive.read_config()
         self.closing = threading.Event()
@@ -48,6 +49,7 @@ class App:
         system.listen("quit", lambda: self.later(self.quit))
         threading.Thread(target=self.watch, daemon=True).start()
         self.refresh()
+        self.follow()
         self.work()
 
     # ---- The window ----
@@ -94,6 +96,16 @@ class App:
         self.programs_button = ttk.Button(main, text="Put DRIVE in the folder", command=self.put_programs)
         self.programs_button.grid(sticky="w", pady=(0, size(16)))
 
+        ttk.Label(main, text="Send to the TRS-80", style="Head.TLabel").grid(sticky="w")
+        self.sending = text(main)
+        self.sending.grid(sticky="w", pady=(size(2), size(6)))
+        row = ttk.Frame(main)
+        row.grid(sticky="w", pady=(0, size(16)))
+        self.send_button = ttk.Button(row, text="Send files\u2026", command=self.send)
+        self.send_button.pack(side="left")
+        self.cancel_button = ttk.Button(row, text="Don't send", command=self.cancel)
+        self.cancel_button.pack(side="left", padx=size(8))
+
         ttk.Label(main, text="Activity", style="Head.TLabel").grid(sticky="w")
         frame = ttk.Frame(main)
         frame.grid(sticky="nsew", pady=(size(4), size(12)))
@@ -110,7 +122,7 @@ class App:
                                          command=self.set_along)
         if system.can_start_along():
             self.along_box.grid(sticky="w")
-        root.minsize(self.wide + size(40), size(520))
+        root.minsize(self.wide + size(40), size(620))
 
     def refresh(self):
         """Shows how things are."""
@@ -206,6 +218,59 @@ class App:
         self.save(programs_address=self.address)
         self.happened(f"Put DRIVE.CMD in the folder, for {self.address}")
         self.refresh()
+
+    def send(self):
+        paths = filedialog.askopenfilenames(parent=self.root, title="Files to send to the TRS-80")
+        wrong = []
+        for path in paths:
+            try:
+                self.happened(f"Sending {self.server.outbox.add(path)}")
+            except OSError as error:
+                wrong.append(f"I can't read {os.path.basename(path)}: {error.strerror}")
+            except trsdrive.Problem as problem:
+                wrong.append(str(problem))
+        self.show_sending()
+        if wrong:
+            messagebox.showerror("TRSDrive", "\n".join(wrong), parent=self.root)
+
+    def cancel(self):
+        self.server.outbox.clear()
+        self.happened("Not sending the rest")
+        self.show_sending()
+
+    def show_sending(self):
+        box = self.server and self.server.outbox
+        count = len(box.items) if box else 0
+        waiting = box and box.waiting()
+        if count:
+            say = f"{count} file{'s' if count > 1 else ''} to go. "
+            say += "The TRS-80 is getting them." if waiting else "Type DRIVE WAIT on the TRS-80 to get them."
+        elif waiting:
+            say = "The TRS-80 is waiting for files."
+        else:
+            say = ("Type DRIVE WAIT on the TRS-80, or DRIVE WAIT :1 for drive 1. Until you press BREAK there, it saves "
+                   "what you send from here.")
+        if self.sending["text"] != say:
+            self.sending.configure(text=say)
+        self.send_button.state(["!disabled" if box else "disabled"])
+        self.cancel_button.state(["!disabled" if count else "disabled"])
+
+    def follow(self):
+        """Every second, looks at what the TRS-80 did with the files that were sent."""
+        self.root.after(1000, self.follow)
+        self.show_sending()
+        box = self.server and self.server.outbox
+        if box and box.there and not box.items and not self.asking:
+            self.asking = True # the message box lets this go on
+            self.show()
+            names = [item[0] for item in box.there]
+            some = ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+            replace = messagebox.askyesno("TRSDrive", f"On the TRS-80's disk already: {some}.\n\nReplace? What's on "
+                                          "that disk is lost then.", default="no", parent=self.root)
+            for name in box.decide(replace):
+                self.happened(f"{'Replacing' if replace else 'Not replacing'} {name}")
+            self.asking = False
+            self.show_sending()
 
     def set_along(self):
         try:
