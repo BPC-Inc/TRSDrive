@@ -34,7 +34,11 @@ while fetch("@GHELLO/TXT") != b"+0000006HELLO\r":
 time.sleep(2)
 command = (f"(Get-Process -Id {running.pid}).Modules.FileName | Sort-Object -Unique | Get-AuthenticodeSignature | "
            "ForEach-Object { \"$($_.Status)|$($_.Path)\" }")
-found = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, check=True).stdout.split("\n")
+# Without PSModulePath, as that of a newer PowerShell around this one breaks it
+clean = {name: value for name, value in os.environ.items() if name.upper() != "PSMODULEPATH"}
+done = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, text=True, env=clean)
+assert not done.returncode, done.stderr
+found = done.stdout.split("\n")
 found = [line.strip() for line in found if line.strip()]
 print("\n".join(line for line in found if "ython" in line))
 bad = [line for line in found if not line.startswith("Valid|")]
