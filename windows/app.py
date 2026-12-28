@@ -27,6 +27,8 @@ SOURCE = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(HERE)), "trs80")
 ICON = os.path.join(getattr(sys, "_MEIPASS", HERE), "TRSDrive.ico")
 GOOD, BAD, WAIT = "#1a7f37", "#b42318", "#6b7280"
 PC = "Mac" if system.MAC else "PC"
+if system.MAC: # these can be read on its dark windows too
+    GOOD, BAD = "#238b45", "#d93a2b"
 DRIVE_PAGE = "https://www.google.com/drive/download/"
 
 
@@ -178,7 +180,9 @@ class App:
             elif not button.winfo_manager():
                 button.pack(side="left", padx=(0, 8), **({"before": self.choose_button} if button is self.suggest else {}))
         if self.drive:
-            self.suggest.configure(text=f"Use {os.path.join(self.drive, 'TRS80')}")
+            # The whole path is long on a Mac
+            self.suggest.configure(text="Use TRS80 in Google Drive" if system.MAC else
+                                   f"Use {os.path.join(self.drive, 'TRS80')}")
         self.programs_button.state(["!disabled" if folder and not self.problem and self.address != "?" else "disabled"])
         last = self.config.get("programs_address")
         if last and self.address not in ("?", last):

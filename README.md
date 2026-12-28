@@ -8,7 +8,8 @@ from it and send files to it, without taking out the SD card.
 | `trs80/DRIVE.CMD` | on the TRS-80, with LDOS 5, NEWDOS/80 or DOSPLUS: lists the files, gets them and sends them |
 | `trs80/GET.BAS` | gets files in BASIC. You need it once, to get `DRIVE.CMD` |
 | `trs80/PUT.BAS` | sends files in BASIC, for what can't run `DRIVE` |
-| `windows/` | on a Windows PC in the same home: an app that gives them a folder that Google Drive keeps in sync |
+| `windows/` | on a Windows PC or a Mac in the same home: an app that gives them a folder that Google Drive keeps in sync |
+| `mac/` | what makes a Mac program of it |
 | `trsdrive.py` | what the app runs on. By itself it does the same without a window, on any computer with Python |
 
 The computer is needed because Google wants https, which TRS-IO doesn't have. Any other folder works
@@ -33,6 +34,28 @@ on and awake when the TRS-80 needs it.
 
 If the TRS-80 can't reach the PC, check that Windows calls your home network **Private** (Settings >
 Network & internet). The installer lets the TRS-80 through the firewall on private networks only.
+
+## Set it up on a Mac
+Nobody has used this with a real Google Drive or a real TRS-80 yet, only on a test Mac without them.
+
+1. Install [Google Drive for desktop](https://www.google.com/drive/download/) and sign in.
+2. Open `TRSDrive.dmg`, drag TRSDrive to Applications, and open it there. It's for Apple silicon and Intel.
+3. macOS says that it can't check the program, as Apple wants a paid account for that. Close that message, open
+   **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. That's only the
+   first time for each version. The button is there for about an hour after you tried to open it.
+4. In TRSDrive, choose **Use TRS80 in Google Drive**, or another folder just for this.
+   If macOS asks whether TRSDrive may use those files, or accept incoming connections, allow it.
+5. Go on with step 4 for Windows. Where that says PC, it's your Mac.
+
+Closing the window leaves TRSDrive running. Click it in the Dock to see it again, and choose **Quit** there to stop
+it. The Mac has to be on and awake when the TRS-80 needs it. Before you throw TRSDrive away, turn off **Start TRSDrive
+when I log in**.
+
+If the TRS-80 can't reach the Mac, look in **System Settings > Network > Firewall > Options**: TRSDrive has to be
+allowed there, and **Block all incoming connections** has to be off.
+
+With [Python](https://www.python.org/downloads/macos/) from python.org it also runs without step 3: unzip
+`TRSDrive-Python.zip` and type `python3 TRSDrive.pyw` in that folder in Terminal.
 
 ## Set it up without the app
 1. Install [Python](https://www.python.org/downloads/) 3.8 or later.
@@ -123,6 +146,8 @@ It has no Google Drive program, but [rclone](https://rclone.org/drive/) can do i
 ```
 
 ## Build and test
+GitHub also makes `TRSDrive.dmg`, on a Mac, and tries it there. To make it yourself, on a Mac: `bash mac/build.sh`
+
 GitHub makes `TRSDrive-Setup.exe` for each change, on Windows, and also installs, uses and removes it there. It's
 under Actions, in the newest run. To make it yourself: `powershell -ExecutionPolicy Bypass -File windows\build.ps1`
 
@@ -134,5 +159,6 @@ under Actions, in the newest run. To make it yourself: `powershell -ExecutionPol
 | `python tests/test_app.py` | the window of the app |
 | `python tests/zipped.py` | the app with only Python, and whether everything it loads is signed |
 | `python tests/installed.py` | the installer, on a Windows computer to try things on |
+| `python tests/mac.py` | the Mac program, on a Mac to try things on |
 | `python tests/drive.py` | `DRIVE` under LDOS for the Model I or III, and under NEWDOS/80 and DOSPLUS for the Model I, in the same emulator. It tells what it needs |
 | `python tests/ldos.py` | the BASIC programs under LDOS in [TRS-IO-Emulator](https://github.com/BPC-Inc/TRS-IO-Emulator), with or without the app. It tells what it needs |
