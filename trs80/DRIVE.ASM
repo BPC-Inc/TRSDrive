@@ -1,0 +1,2004 @@
+; TRSDRIVE: gets files from the PC and sends files to it, on LDOS 5 for the Model I and III.
+; build.py makes DRIVE.CMD of this, with z80asm. trsdrive.py tells how the two talk.
+;
+;   DRIVE                      the list of files, full screen
+;   DRIVE GET name (as name)   gets one file
+;   DRIVE PUT name             sends one file
+;
+; The Model I has no lowercase, so everything on the screen is in capitals.
+
+; In the ROM, and the same on both models
+kbd:    equ 002bh               ; key in A, or 0
+dsp:    equ 0033h               ; shows A
+pause:  equ 0060h               ; BC times 15 microseconds
+cls:    equ 01c9h
+cursor: equ 4020h
+; LDOS, the same on both models
+exit:   equ 402dh
+abort:  equ 4030h
+error:  equ 4409h
+fspec:  equ 441ch
+init:   equ 4420h
+open:   equ 4424h
+close:  equ 4428h
+kill:   equ 442ch
+read:   equ 4436h
+write:  equ 4439h
+posn:   equ 4442h
+; LDOS, with an address for each model
+high1:  equ 4049h               ; the last byte that's free
+high3:  equ 4411h
+dodir1: equ 4463h               ; the directory of drive C at HL
+dodir3: equ 4419h
+ckdrv1: equ 44b8h               ; Z if there is a disk in drive C
+ckdrv3: equ 4209h
+osver1: equ 403eh               ; the version: 53H is 5.3
+osver3: equ 441fh
+
+card:   equ 31                  ; TRS-IO's port
+video:  equ 3c00h
+keys:   equ 3840h               ; the row of the keyboard with ENTER, BREAK and the arrows
+rowlen: equ 58                  ; as in trsdrive.py, like perpage
+perpage: equ 11
+piece:  equ 2048                ; how much goes through the card at once
+wide:   equ 64
+
+UP:     equ 0bh                 ; the ROM says 5BH, KI/DVR of LDOS 0BH
+DOWN:   equ 0ah
+LEFT:   equ 08h
+RIGHT:  equ 09h
+ENTER:  equ 0dh
+BREAK:  equ 01h
+CLEAR:  equ 1fh
+
+        org 5200h
+begin:  jp start
+; TRSDRIVE on the PC looks for this text and fills in its address, and "saveaddr" does the same
+; in the file on disk. It has to be in the first 256 bytes of the file.
+marker: defm "TRSDRIVE PC="
+host:   defs 40,0               ; 192.168.1.23 or 192.168.1.23:8089, and a 0
+hostend:
+
+start:  ld (cmdline),hl
+        ld sp,stack
+        ld a,(0125h)            ; an I in the ROM of a Model III
+        cp 'I'
+        jr nz,model1
+        ld a,1
+        ld (model3),a
+        ld hl,dodir3
+        ld (dodir+1),hl
+        ld hl,ckdrv3
+        ld (ckdrv+1),hl
+        ld hl,(high3)
+        ld a,(osver3)
+        jr known
+model1: ld hl,(high1)
+        ld a,(osver1)
+known:  and 0f0h
+        cp 50h
+        ld de,t_ldos
+        jp nz,quitwith
+        ; Whole sectors from buffer up to HIGH$
+        ld de,buffer
+        or a
+        sbc hl,de
+        ld de,t_memory
+        jp c,quitwith
+        inc hl
+        ld l,0
+        ld a,h
+        cp 32
+        jp c,quitwith
+        ld (room),hl
+        ld a,0fh                ; no cursor
+        call dsp
+
+        ld hl,(cmdline)
+        call skip
+        cp ' '
+        jp c,screen
+        ; DRIVE GET or DRIVE PUT
+        ld de,w_get
+        call word
+        jr z,cmdget
+        ld de,w_put
+        call word
+        jr z,cmdput
+        ld de,w_send
+        call word
+        jr z,cmdput
+usage:  ld de,t_usage
+        jp quitwith
+
+cmdget: ld de,rname
+        call argument
+        jr z,usage
+        call skip
+        cp ' '
+        jr nc,cmdas
+        push hl                 ; the same name
+        ld hl,rname
+        ld de,lname
+        call copy0
+        pop hl
+        jr cmdg2
+cmdas:  ld de,lname
+        call argument
+        call skip
+        cp ' '
+        jr nc,usage
+cmdg2:  call needaddr
+        jr c,cmdend
+        call getfile
+        jr cmdend
+cmdput: ld de,lname
+        call argument
+        jr z,usage
+        call skip
+        cp ' '
+        jr nc,usage
+        call needaddr
+        jr c,cmdend
+        call putfile
+cmdend: push af
+        ld a,0eh
+        call dsp
+        ld a,ENTER
+        call dsp
+        pop af
+        jp c,abort              ; so that a JCL file stops too
+        jp exit
+
+; The rest of the program is the full screen
+screen: ld a,1
+        ld (full),a
+        ld hl,1
+        ld (page),hl
+        call frame
+        call needaddr
+        jp c,bye
+reload: call loadpage
+        jr c,failed
+        call drawrows
+        call clearmsg
+        jr key
+failed: call blankrows          ; the message is there already
+        xor a
+        ld (nrows),a
+key:    call getkey
+        cp UP
+        jp z,goup
+        cp DOWN
+        jp z,godown
+        cp LEFT
+        jp z,goprev
+        cp RIGHT
+        jp z,gonext
+        cp ENTER
+        jp z,choose
+        cp 'Q'
+        jr z,bye
+        cp BREAK
+        jr z,bye
+        cp 'R'
+        jr z,again
+        cp 'A'
+        jp z,address
+        ld b,a
+        ld a,(view)
+        or a
+        ld a,b
+        jr nz,diskkey
+        cp 'S'
+        jr nz,key
+        ld a,1                  ; to the files on the disk
+        jr turn
+diskkey: cp 'G'
+        jr nz,notg
+        xor a                   ; to the files of the PC
+turn:   ld (view),a
+        ld a,1
+        ld (page),a
+        xor a
+        ld (sel),a
+        call frame
+        jr reread
+notg:   cp '0'
+        jr c,key
+        cp '8'
+        jr nc,key
+        ld (drive),a
+        ld a,1
+        jr turn
+again:  call clearmsg
+reread: xor a
+        ld (fresh),a
+        jr reload
+bye:    call cls
+        ld a,0eh
+        call dsp
+        jp exit
+
+goup:   ld a,(nrows)
+        or a
+        jr z,key
+        ld a,(sel)
+        or a
+        jr z,uppage
+        dec a
+        jr moveto
+uppage: ld a,0ffh               ; the last one of the page before
+        ld (sel),a
+        jr prev
+godown: ld a,(nrows)
+        or a
+        jp z,key
+        ld b,a
+        ld a,(sel)
+        inc a
+        cp b
+        jr nc,downpg
+moveto: push af
+        ld a,' '
+        call mark
+        pop af
+        ld (sel),a
+        ld a,'>'
+        call mark
+        call clearmsg
+        jp key
+downpg: xor a
+        ld (sel),a
+        jr next
+goprev: xor a
+        ld (sel),a
+prev:   ld a,(page)
+        dec a
+        jr nz,topage
+        ld a,(pages)
+        jr topage
+gonext: xor a
+        ld (sel),a
+next:   ld a,(pages)
+        ld b,a
+        ld a,(page)
+        inc a
+        cp b
+        jr z,topage
+        jr c,topage
+        ld a,1
+topage: ld b,a
+        ld a,(page)
+        cp b
+        ld a,b
+        ld (page),a
+        jp nz,reload
+        call fixsel             ; there's only one page
+        call drawrows
+        call clearmsg
+        jp key
+
+choose: ld a,(nrows)
+        or a
+        jp z,again
+        call selrow             ; the name is in the first 12
+        ld de,rname
+        ld bc,12
+        ldir
+        ld hl,rname+12
+trim:   ld (hl),0
+        dec hl
+        ld a,(hl)
+        cp ' '
+        jr z,trim
+        ld hl,rname
+        ld de,lname
+        call copy0
+        ld a,(view)
+        or a
+        jr nz,send
+        ld hl,t_saveas
+        ld de,lname
+        ld b,23
+        call edit
+        jr c,cancel
+        call getfile
+        jp key
+send:   ld hl,lname             ; from the drive that's on the screen
+sendd:  ld a,(hl)
+        or a
+        jr z,sendd2
+        inc hl
+        jr sendd
+sendd2: ld (hl),':'
+        inc hl
+        ld a,(drive)
+        ld (hl),a
+        inc hl
+        ld (hl),0
+        call putfile
+        jp key
+cancel: call clearmsg
+        jp key
+
+address: call askaddr
+        jp c,cancel
+        xor a
+        ld (view),a
+        ld (sel),a
+        inc a
+        ld (page),a
+        call frame
+        jp reload
+
+; ---- The full screen ----
+
+frame:  call cls
+        ld hl,t_title
+        ld de,video
+        call put0
+        ld hl,video+wide
+        call rule
+        ld hl,video+13*wide
+        call rule
+        ld a,(view)
+        or a
+        ld hl,t_cloud
+        ld de,t_ckeys
+        jr z,frame2
+        ld hl,t_disk
+        ld de,t_dkeys
+frame2: push de
+        ld de,video+11
+        call put0
+        ld a,(view)
+        or a
+        jr z,frame3
+        ld a,(drive)
+        ld (de),a
+frame3: pop hl
+        ld de,video+15*wide
+        jp put0
+
+rule:   ld b,wide
+rule1:  ld (hl),8ch
+        inc hl
+        djnz rule1
+        ret
+
+; Text up to a 0 from HL right to the screen at DE
+put0:   ld a,(hl)
+        or a
+        ret z
+        ld (de),a
+        inc hl
+        inc de
+        jr put0
+
+; Gets the rows of this page. Carry if that doesn't work
+loadpage:
+        ld a,(view)
+        or a
+        jp nz,diskpage
+        call saywait
+        ld hl,request
+        ld (hl),'@'
+        inc hl
+        ld (hl),'L'
+        inc hl
+        ld a,(page)
+        call dec2
+        ld (hl),0
+        call ask
+        ret c
+        ld hl,header+1
+        call num2
+        cp perpage+1
+        jp nc,strange
+        or a
+        jp z,strange
+        ld (nrows),a
+        call num2
+        ld (pages),a
+        ld b,a
+        ld a,(page)
+        cp b
+        jr c,load1
+        ld a,b                  ; there are fewer than before
+        ld (page),a
+load1:  ld a,(nrows)
+        ld b,a
+        ld hl,0
+        ld de,rowlen
+load2:  add hl,de
+        djnz load2
+        ld b,h
+        ld c,l
+        ld hl,rows
+        call recvn
+        push af
+        call hangup
+        pop af
+        ret c
+fixsel: ld a,(nrows)            ; not past the end
+        ld b,a
+        ld a,(sel)
+        cp b
+        jr c,fixed
+        ld a,b
+        dec a
+        ld (sel),a
+fixed:  or a
+        ret
+strange: call hangup
+        ld hl,t_strange
+        jp fail
+
+drawrows:
+        ld hl,t_page            ; PAGE 1 OF 3
+        ld de,video+48
+        call put0
+        ld a,(page)
+        call dec2v
+        ld hl,t_of
+        call put0
+        ld a,(pages)
+        call dec2v
+        ld a,' '
+        ld (de),a
+        ld hl,rows
+        ld de,video+2*wide
+        ld a,(nrows)
+        ld b,a
+draw1:  push bc
+        ld a,' '
+        ld (de),a
+        inc de
+        ld (de),a
+        inc de
+        ld (de),a
+        inc de
+        ld bc,rowlen
+        ldir
+        ld (de),a
+        inc de
+        ld (de),a
+        inc de
+        ld (de),a
+        inc de
+        pop bc
+        djnz draw1
+        ld a,(nrows)
+        call blankfrom
+        ld a,'>'
+; Shows A before the row that's chosen
+mark:   ld c,a
+        ld a,(sel)
+        call rowaddr
+        inc hl
+        ld (hl),c
+        ret
+
+blankrows: xor a
+blankfrom: ld b,a               ; clears from row A
+        ld a,perpage
+        sub b
+        ret z
+        push af
+        ld a,b
+        call rowaddr
+        pop bc
+blank1: ld c,wide
+blank2: ld (hl),' '
+        inc hl
+        dec c
+        jr nz,blank2
+        djnz blank1
+        ret
+
+rowaddr: add a,2                ; HL is where row A is on the screen
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,video
+        add hl,de
+        ret
+
+selrow: ld a,(sel)              ; HL is what's in the chosen row
+        ld hl,rows
+        ld de,rowlen
+        or a
+        ret z
+        ld b,a
+selr1:  add hl,de
+        djnz selr1
+        ret
+
+; ---- The files on a disk ----
+
+; LDOS gives 18 bytes for each file, and FFH after the last: the first 16 of its place in the
+; directory, with what kind of file it is, 3 how much of the last sector it uses and 5 its name,
+; and how many sectors it has.
+diskpage:
+        ld a,(fresh)
+        or a
+        jp nz,diskfill
+        call saywait
+        ld a,(drive)
+        sub '0'
+        ld c,a
+ckdrv:  call ckdrv1             ; this address and the next are changed for a Model III
+        ld hl,t_nodisk
+        ld de,drive             ; with a 0 after it
+        jp nz,fail2
+        ld a,(drive)
+        sub '0'
+        ld c,a
+        ld b,1
+        ld hl,buffer
+dodir:  call dodir1
+        jp nz,diskfail
+        ; A list of where they are, in the order of the alphabet, comes after them
+        ld hl,buffer
+        ld de,18
+dir1:   ld a,(hl)
+        inc a
+        jr z,dir2
+        add hl,de
+        jr dir1
+dir2:   inc hl
+        ld (index),hl
+        xor a
+        ld (count),a
+        ld hl,buffer
+dir3:   ld a,(hl)
+        cp 0ffh
+        jr z,dir9
+        and 0d8h                ; in use, but not hidden or of the system
+        cp 10h
+        jr nz,dir8
+        ld a,(count)
+        cp 255
+        jr z,dir9
+        push hl
+        ex de,hl                ; DE is the new one
+        ld hl,(index)
+        ld b,a
+        inc b
+dir4:   dec b                   ; B is how many come after it
+        jr z,dir6
+        push hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        call before
+        pop hl
+        jr c,dir5
+        inc hl
+        inc hl
+        jr dir4
+dir5:   push de                 ; makes room
+        push hl
+        ld l,b
+        ld h,0
+        add hl,hl
+        ld b,h
+        ld c,l
+        pop hl
+        push hl
+        add hl,bc
+        dec hl
+        ld d,h
+        ld e,l
+        inc de
+        inc de
+        lddr
+        pop hl
+        pop de
+dir6:   ld (hl),e
+        inc hl
+        ld (hl),d
+        ld hl,count
+        inc (hl)
+        pop hl
+dir8:   ld de,18
+        add hl,de
+        jr dir3
+dir9:   ld a,1
+        ld (fresh),a
+        ld a,(count)
+        ld hl,t_nofiles
+        or a
+        jp z,fail
+        ld b,0                  ; how many pages
+        dec a
+dir10:  inc b
+        sub perpage
+        jr nc,dir10
+        ld a,b
+        ld (pages),a
+        ld a,(page)
+        cp b
+        jr c,diskfill
+        ld a,b
+        ld (page),a
+
+diskfill:
+        ld hl,(index)           ; the first of this page
+        ld a,(count)
+        ld c,a
+        ld a,(page)
+        ld b,a
+        jr fill2
+fill1:  ld de,perpage*2
+        add hl,de
+        ld a,c
+        sub perpage
+        ld c,a
+fill2:  djnz fill1
+        ld a,c
+        cp perpage
+        jr c,fill3
+        ld a,perpage
+fill3:  ld (nrows),a
+        ld b,a
+        ld de,rows
+fill4:  push bc
+        push hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        call fillrow
+        pop hl
+        inc hl
+        inc hl
+        pop bc
+        djnz fill4
+        jp fixsel
+
+; Carry if the name of file DE comes before that of HL
+before: push bc
+        push de
+        ld bc,5
+        add hl,bc
+        ex de,hl
+        add hl,bc
+        ex de,hl
+        ld b,11
+bef1:   ld a,(de)
+        cp (hl)
+        jr nz,bef2
+        inc hl
+        inc de
+        djnz bef1
+bef2:   pop de
+        pop bc
+        ret
+
+; Makes a row at DE of the file at HL, just like those of the PC. DE goes to the next row
+fillrow:
+        push hl
+        push de
+        ld h,d                  ; empty
+        ld l,e
+        inc de
+        ld (hl),' '
+        ld bc,rowlen-1
+        ldir
+        pop de
+        pop hl
+        push de
+        push hl
+        ld bc,5
+        add hl,bc
+        ld b,8
+fr1:    ld a,(hl)
+        cp ' '
+        jr z,fr2
+        ld (de),a
+        inc de
+fr2:    inc hl
+        djnz fr1
+        ld a,(hl)
+        cp ' '
+        jr z,fr4
+        ld a,'/'
+        ld (de),a
+        inc de
+        ld b,3
+fr3:    ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        djnz fr3
+fr4:    pop hl
+        inc hl
+        inc hl
+        inc hl
+        ld a,(hl)               ; how much of the last sector
+        ld de,13
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        call sizeof
+        call decimal
+        pop de                  ; at the right of 8 places after the name, like the PC does it
+        push de
+        ld hl,13+1
+        add hl,de
+        ex de,hl
+        ld hl,digits
+        ld bc,7
+        ldir
+        pop hl
+        ld de,rowlen
+        add hl,de
+        ex de,hl
+        ret
+
+; The size in CHL of a file with DE sectors that uses A bytes of the last, or 0 for all of it
+sizeof: ld l,a
+        or a
+        jr z,size1
+        dec de
+size1:  ld h,e
+        ld c,d
+        ret
+
+; ---- Getting and sending a file. Carry if it isn't done, and a message either way ----
+
+; Gets rname from the PC and saves it as lname
+getfile:
+        xor a
+        ld (made),a
+        ld (fresh),a            ; the file goes where the directory is
+        call parse
+        ret c
+        ld hl,secbuf
+        ld b,0
+        call open
+        jr z,there
+        and 3fh
+        cp 24                   ; file not in directory
+        jr z,getit
+        jp diskfail
+there:  ld hl,lname             ; the new one goes to the same drive
+there1: ld a,(hl)
+        cp ':'
+        jr z,there2
+        inc hl
+        or a
+        jr nz,there1
+        dec hl
+        ld (hl),':'
+        inc hl
+        ld a,(fcb+6)
+        add a,'0'
+        ld (hl),a
+        inc hl
+        ld (hl),0
+there2: call close              ; it stays as it is until the new one is here
+        ld hl,t_there
+        call confirm
+        ret c
+getit:  ld hl,request
+        ld (hl),'@'
+        inc hl
+        ld (hl),'G'
+        inc hl
+        ex de,hl
+        ld hl,rname
+        call copy0
+        call ask
+        ret c
+        ld hl,header+1
+        call num7
+        ld (total),hl
+        ld a,c
+        ld (total+2),a
+        ld hl,0
+        ld (done),hl
+        xor a
+        ld (done+2),a
+        ld hl,t_getting
+        ld (doing),hl
+getmore:
+        ; As much as fits in memory, before the disk is touched
+        ld hl,buffer
+        ld (where),hl
+        ld hl,(room)
+        ld (left),hl
+get1:   call progress
+        call stopkey
+        jp c,getstop
+        call remains            ; CHL
+        ld a,c
+        or h
+        or l
+        jr z,get4
+        call atmost             ; BC is the smallest of that, piece and left
+        ld a,b
+        or c
+        jr z,get4
+        push bc
+        ld hl,(where)
+        call recvn
+        pop bc
+        jp c,getlost
+        ld hl,(where)
+        add hl,bc
+        ld (where),hl
+        ld hl,(left)
+        or a
+        sbc hl,bc
+        ld (left),hl
+        call advance
+        jr get1
+get4:   ld a,(made)
+        or a
+        jr nz,get4a
+        call create
+        jr nz,getdisk
+get4a:  ld hl,buffer
+get5:   ex de,hl                ; DE is what's next
+        ld hl,(where)
+        or a
+        sbc hl,de
+        jr c,get6
+        jr z,get6
+        ex de,hl
+        ld de,secbuf
+        ld bc,256
+        ldir
+        push hl
+        ld de,fcb
+        call write
+        pop hl
+        jr nz,getdisk
+        jr get5
+get6:   call remains
+        ld a,c
+        or h
+        or l
+        jr nz,getmore
+        ld a,(total)            ; how much of the last sector is used
+        ld (fcb+8),a
+        ld de,fcb
+        call close
+        jr nz,getdisk
+        call hangup
+        ld hl,t_saved
+        ld de,lname
+        call say2
+        or a
+        ret
+
+getdisk: push af                ; A is the error
+        call hangup
+        call getkill
+        pop af
+        ld hl,t_notsaved
+        jp diskfail2
+getstop: call hangup
+        call getkill
+        ld hl,t_stopped
+        jp fail
+getlost: call getkill           ; the message is there already
+        scf
+        ret
+getkill: ld a,(made)            ; no half files
+        or a
+        ret z
+        ld de,fcb
+        call kill
+        ret
+
+; Makes the new file, in place of the old one. NZ and the error in A if that doesn't work
+create: call parse
+        ld hl,secbuf
+        ld b,0
+        call open
+        jr nz,create1
+        call kill
+        ret nz
+create1: call parse
+        ld hl,secbuf
+        ld b,0
+        call init
+        ret nz
+        ld a,1
+        ld (made),a
+        xor a
+        ret
+
+; Sends lname
+putfile:
+        call parse
+        ret c
+        ld hl,secbuf
+        ld b,0
+        call open
+        jr z,putopen
+        ld hl,lname             ; which file it's about
+        jp diskfail2
+putopen: ld a,(fcb+8)
+        ld de,(fcb+12)
+        call sizeof
+        ld (total),hl
+        ld a,c
+        ld (total+2),a
+        or h
+        or l
+        ld hl,t_empty
+        jp z,fail
+        ld hl,lname             ; the name without password and drive
+        ld de,rname
+put1:   ld a,(hl)
+        cp '.'
+        jr z,put2
+        cp ':'
+        jr z,put2
+        or a
+        jr z,put2
+        ld (de),a
+        inc hl
+        inc de
+        jr put1
+put2:   xor a
+        ld (de),a
+        ld a,'E'
+        call putask
+        ret c
+        call hangup
+        ld hl,header+1
+        call num7
+        ld a,l
+        or a
+        jr z,put3
+        ld hl,t_onpc
+        ld de,rname
+        call confirm2
+        ret c
+put3:   ld a,'P'
+        call putask
+        ret c
+        ld hl,0
+        ld (done),hl
+        xor a
+        ld (done+2),a
+        ld hl,t_sending
+        ld (doing),hl
+        ld hl,(room)            ; the last piece of the memory, as the list of files is at the start
+        ld de,buffer-piece
+        add hl,de
+        ld (where),hl
+put4:   call progress
+        call stopkey
+        jr c,putstop
+        call remains
+        ld a,c
+        or h
+        or l
+        jr z,put7
+        ld de,piece
+        ld (left),de
+        call atmost
+        push bc
+        ld a,c                  ; that many sectors
+        or a
+        ld a,b
+        jr z,put5
+        inc a
+put5:   ld b,a
+        ld hl,(where)
+        ex de,hl
+put6:   push bc
+        push de
+        ld de,fcb
+        call read
+        pop de
+        jr nz,putdisk
+        ld hl,secbuf
+        ld bc,256
+        ldir
+        pop bc
+        djnz put6
+        pop bc
+        push bc
+        ld hl,(where)
+        call sendn
+        pop bc
+        ret c
+        call advance
+        jr put4
+put7:   ld hl,header            ; is it saved?
+        call reply
+        ret c
+        call hangup
+        ld hl,t_sent
+        ld de,rname
+        call say2
+        or a
+        ret
+putdisk: pop bc
+        pop bc
+        push af
+        call hangup             ; the PC doesn't save what isn't complete
+        pop af
+        ld hl,lname
+        jp diskfail2
+putstop: call hangup
+        ld hl,t_stopped
+        jp fail
+
+; Asks "@Ename" or "@Pname size"
+putask: ld hl,request
+        ld (hl),'@'
+        inc hl
+        ld (hl),a
+        inc hl
+        ex de,hl
+        cp 'P'
+        ld hl,rname
+        push af
+        call copy0
+        pop af
+        jp nz,ask
+        ld a,' '
+        ld (de),a
+        inc de
+        push de
+        ld hl,(total)
+        ld a,(total+2)
+        ld c,a
+        call decimal
+        pop de
+        ld hl,digits
+putask1: ld a,(hl)              ; from the first digit
+        cp ' '
+        jr nz,putask2
+        inc hl
+        jr putask1
+putask2: call copy0
+        jp ask
+
+; What's left to do, in CHL
+remains: ld hl,(total)
+        ld de,(done)
+        or a
+        sbc hl,de
+        ld a,(done+2)
+        ld b,a
+        ld a,(total+2)
+        sbc a,b
+        ld c,a
+        ret
+; BC is the smallest of CHL, piece and (left)
+atmost: ld a,c
+        ld bc,piece
+        or a
+        jr nz,atm1
+        call smaller
+atm1:   ld hl,(left)
+smaller: or a
+        sbc hl,bc
+        ret nc
+        add hl,bc
+        ld b,h
+        ld c,l
+        ret
+advance: ld hl,(done)           ; BC more are done
+        add hl,bc
+        ld (done),hl
+        ret nc
+        ld hl,done+2
+        inc (hl)
+        ret
+
+progress:
+        ld hl,(doing)
+        ld de,rname
+        call say2
+        ld a,' '
+        call dsp
+        ld hl,(done)
+        ld a,(done+2)
+        call saynum
+        ld hl,t_of
+        call print
+        ld hl,(total)
+        ld a,(total+2)
+saynum: ld c,a
+        call decimal
+        ld hl,digits
+sayn1:  ld a,(hl)
+        cp ' '
+        jp nz,print
+        inc hl
+        jr sayn1
+
+; Puts lname in the FCB
+parse:  ld a,(lname)
+        cp '*'                  ; that's a device
+        jr z,parse1
+        ld hl,lname
+        ld de,fcb
+        call fspec
+        jr nz,parse1
+        cp '!'                  ; is there more after it?
+        jr nc,parse1
+        or a
+        ret
+parse1: ld hl,t_badname
+        jp fail
+
+; ---- The card ----
+
+; Asks the PC what's in request, and gets the first 8 characters of the answer in header.
+; Carry if there's no connection now, with a message
+ask:    ld a,(model3)
+        or a
+        jr z,ask1
+        ld a,(4210h)            ; the Model III has to let the card in. LDOS keeps this byte
+        or 10h
+        ld (4210h),a
+        out (0ech),a
+ask1:   ld hl,c_socket
+        ld b,4
+        call outs
+        call finish
+        ret c
+        ld hl,t_socket
+        jp nz,cardfail
+        call inb
+        ld (socket),a
+        ld a,3                  ; connect
+        call command
+        ld hl,host
+ask2:   ld a,(hl)
+        inc hl
+        or a
+        jr z,ask3
+        cp ':'
+        jr z,ask4
+        call outb
+        jr ask2
+ask3:   ld de,8089              ; the port, if there's none after the address
+        jr ask5
+ask4:   call num16
+ask5:   xor a
+        call outb
+        ld a,e
+        call outb
+        ld a,d
+        call outb
+        call finish
+        ret c
+        ld hl,t_reach
+        jp nz,cardfail2
+        ld hl,request
+        ld bc,0
+ask6:   ld a,(hl)
+        or a
+        jr z,ask7
+        inc hl
+        inc bc
+        jr ask6
+ask7:   ld (hl),ENTER
+        inc bc
+        ld hl,request
+        call sendn
+        ret c
+        ld hl,header
+; Gets an answer of 8 characters at HL. Carry and its message if it isn't good
+reply:  push hl
+        ld bc,8
+        call recvn
+        pop hl
+        ret c
+        ld a,(hl)
+        cp '+'
+        ret z
+        cp '-'
+        jp nz,strange
+        ld hl,errtext           ; what went wrong is in the rest
+        ld bc,60
+reply1: push bc
+        call recv1
+        pop bc
+        jr c,reply2
+        ld a,d
+        or e
+        jr z,reply2
+        add hl,de
+        ld a,c
+        sub e
+        ld c,a
+        jr nz,reply1
+reply2: ld (hl),0
+        call hangup
+        ld hl,errtext
+        jp fail
+
+; Sends BC bytes from HL. Carry and a message if that doesn't work
+sendn:  ld a,4
+        call command
+        ld a,c
+        call outb
+        ld a,b
+        call outb
+        xor a
+        call outb
+        call outb
+send1:  ld a,(hl)
+        call outb
+        inc hl
+        dec bc
+        ld a,b
+        or c
+        jr nz,send1
+        call finish
+        ret c
+        ld hl,t_broke
+        jp nz,cardfail2
+        ld b,4
+send2:  call inb
+        djnz send2
+        or a
+        ret
+
+; Gets BC bytes at HL. The card may give fewer than asked, so this goes on until they're all here
+recvn:  push bc
+        call recv1
+        pop bc
+        ret c
+        ld a,d
+        or e
+        jr z,recvend
+        push hl
+        ld h,b
+        ld l,c
+        or a
+        sbc hl,de
+        ld b,h
+        ld c,l
+        pop hl
+        add hl,de
+        ld a,b
+        or c
+        jr nz,recvn
+        ret
+recvend: ld hl,t_closed
+        call hangup
+        jp fail
+
+; Gets at most BC bytes at HL, which stays the same. DE is how many
+recv1:  ld a,6
+        call command
+        xor a                   ; wait for them
+        call outb
+        ld a,c
+        call outb
+        ld a,b
+        call outb
+        xor a
+        call outb
+        call outb
+        call finish
+        ret c
+        jr z,recv2
+        ld hl,t_broke
+        jp cardfail2
+recv2:  call inb
+        ld e,a
+        call inb
+        ld d,a
+        call inb
+        call inb
+        push hl
+        push de
+        ld a,d
+        or e
+        jr z,recv4
+recv3:  in a,(card)
+        ld (hl),a
+        inc hl
+        dec de
+        ld a,d
+        or e
+        jr nz,recv3
+recv4:  pop de
+        pop hl
+        or a
+        ret
+
+; Ends the connection. Whatever happens is fine
+hangup: push hl
+        push bc
+        push de
+        ld a,(socket)
+        inc a
+        jr z,hang1
+        ld a,8
+        call command
+        call finish1
+        ld a,0ffh
+        ld (socket),a
+hang1:  pop de
+        pop bc
+        pop hl
+        ret
+
+; Command A for the socket
+command: push af
+        ld a,1
+        call outb
+        pop af
+        call outb
+        ld a,(socket)
+outb:   out (card),a
+        ret
+inb:    in a,(card)
+        ret
+outs:   ld a,(hl)
+        call outb
+        inc hl
+        djnz outs
+        ret
+
+; Waits until the card is done. NZ if it says that it went wrong. Carry and a message if BREAK is
+; pressed or it takes more than a minute. Changes only A
+finish: call finish1
+        ret nc
+        ld a,0ffh               ; don't bother it again
+        ld (socket),a
+        call release
+        ld hl,t_noanswer
+        jp fail
+finish1: push bc
+        push de
+        ld de,40*256            ; D is about 1.5 seconds
+fin1:   ld b,0
+fin2:   ld a,(model3)
+        or a
+        jr nz,fin3
+        ld a,(37e0h)            ; bit 5, on a Model I
+        and 20h
+        jr fin4
+fin3:   in a,(0e0h)
+        and 08h
+fin4:   jr z,fin5
+        djnz fin2
+        ld a,(keys)
+        and 04h                 ; BREAK
+        jr nz,fin6
+        dec e
+        jr nz,fin1
+        dec d
+        jr nz,fin1
+fin6:   pop de
+        pop bc
+        scf
+        ret
+fin5:   pop de
+        pop bc
+        call inb
+        or a
+        ret
+
+; The card gives its error next. HL is the message
+cardfail: push af
+        ld a,0ffh
+        ld (socket),a
+        pop af
+cardfail2: call inb
+        push af
+        call hangup
+        call say
+        pop af
+        ld l,a
+        ld h,0
+        xor a
+        push hl
+        ld hl,t_error
+        call print
+        pop hl
+        call saynum
+        scf
+        ret
+
+; ---- The address of the PC ----
+
+; Asks for it if there is none. Carry if there still is none
+needaddr: ld a,(host)
+        or a
+        ret nz
+        ld a,(full)
+        or a
+        jr z,askaddr
+        ld hl,t_first1
+        ld de,video+4*wide
+        call put0
+        ld hl,t_first2
+        ld de,video+6*wide
+        call put0
+        ld hl,t_first3
+        ld de,video+7*wide
+        call put0
+askaddr: ld hl,host             ; a copy, so that BREAK leaves it as it was
+        ld de,newhost
+        call copy0
+        ld hl,t_address
+        ld de,newhost
+        ld b,38
+        call edit
+        ret c
+        ld hl,newhost
+        ld de,host
+        ld bc,hostend-host
+        ldir
+; Puts it in the program on disk too
+        ld hl,n_self
+        ld de,fcb
+        call fspec
+        ld hl,secbuf
+        ld b,0
+        call open
+        jr nz,nosave
+        ld de,fcb
+        call read
+        jr nz,nosave2
+        ld hl,secbuf+4          ; after the 4 bytes that start a part of a /CMD file
+        ld de,begin
+        ld b,host-begin
+save1:  ld a,(de)               ; is that this program?
+        cp (hl)
+        ld a,31
+        jr nz,nosave2
+        inc hl
+        inc de
+        djnz save1
+        ex de,hl
+        ld bc,hostend-host
+        ldir
+        ld de,fcb
+        ld bc,0
+        call posn               ; and not @REW, as writing would then end the file here
+        jr nz,nosave2
+        call write
+        jr nz,nosave2
+        call close
+        jr nz,nosave
+        or a
+        ret
+nosave2: push af
+        ld de,fcb
+        call close
+        pop af
+nosave: ld hl,t_nosave          ; it works, but only for now
+        call diskfail2
+        ld a,(full)
+        or a
+        call nz,getkey
+        or a
+        ret
+
+; ---- Messages and keys ----
+
+; Messages are on the 15th line of the full screen, or on the line where the cursor is
+say:    push hl
+        ld a,(full)
+        or a
+        jr z,sayhere
+        ld hl,video+14*wide
+        ld (cursor),hl
+sayhere: ld a,1dh               ; to the start of the line, and clear it
+        call dsp
+        ld a,1eh
+        call dsp
+        pop hl
+print:  ld a,(hl)
+        or a
+        ret z
+        call dsp
+        inc hl
+        jr print
+say2:   push de                 ; HL, then DE
+        call say
+        pop hl
+        jr print
+saywait: ld hl,t_wait
+        jr say
+clearmsg: ld hl,t_nothing
+        jr say
+fail:   call say                ; HL is what went wrong
+        scf
+        ret
+fail2:  call say2               ; HL, then DE
+        scf
+        ret
+; LDOS tells what error A is, after HL
+diskfail: ld hl,t_nothing
+diskfail2: push af
+        push hl
+        call say
+        pop hl
+        ld a,(hl)
+        or a
+        ld a,' '
+        call nz,dsp
+        pop af
+        and 3fh
+        or 0c0h                 ; short, and come back
+        call error
+        ld a,(full)             ; it went to the next line
+        or a
+        jr nz,diskf2
+        ld a,1bh                ; back up
+        call dsp
+diskf2: scf
+        ret
+
+; DE is there already. Carry if it shouldn't be replaced
+confirm: ld de,lname
+confirm2: push hl
+        ld h,d
+        ld l,e
+        call say
+        pop hl
+        call print
+conf1:  call getkey
+        cp 'Y'
+        jr z,conf2
+        cp 'N'
+        jr z,conf3
+        cp BREAK
+        jr nz,conf1
+conf3:  ld hl,t_notdone
+        jr fail
+conf2:  or a
+        ret
+
+; Lets someone change the text at DE, of at most B characters, after the question HL.
+; Carry if BREAK is pressed
+edit:   ld a,b
+        ld (longest),a
+        ld (question),hl
+        ld (editing),de
+ed1:    ld hl,(question)
+        ld de,(editing)
+        call say2
+        ld a,'_'
+        call dsp
+        call getkey
+        cp BREAK
+        scf
+        ret z
+        ld hl,(editing)         ; HL goes to its end, and B is its length
+        ld b,0
+ed2:    ld c,(hl)
+        inc c
+        dec c
+        jr z,ed3
+        inc hl
+        inc b
+        jr ed2
+ed3:    cp ENTER
+        jr z,ed5
+        cp LEFT
+        jr z,ed4
+        cp CLEAR
+        jr z,ed6
+        cp '!'
+        jr c,ed1
+        cp 5bh
+        jr nc,ed1
+        ld c,a
+        ld a,(longest)
+        cp b
+        jr z,ed1
+        ld (hl),c
+        inc hl
+        ld (hl),0
+        jr ed1
+ed4:    ld a,b
+        or a
+        jr z,ed1
+        dec hl
+        ld (hl),0
+        jr ed1
+ed5:    ld a,b
+        or a
+        jr z,ed1
+        ret
+ed6:    ld hl,(editing)
+        ld (hl),0
+        jr ed1
+
+; Carry if BREAK is down
+stopkey: ld a,(keys)
+        and 04h
+        ret z
+        call release
+        scf
+        ret
+release: push bc                ; waits until it's up again and forgets about it
+        push de
+rel1:   ld a,(keys)
+        and 04h
+        jr nz,rel1
+rel2:   call kbd
+        or a
+        jr nz,rel2
+        pop de
+        pop bc
+        ret
+
+; Waits for a key, in capitals. Arrows repeat, which the Model I doesn't do by itself
+getkey: push hl
+        push de
+        push bc
+gk1:    call kbd
+        or a
+        jr nz,gk3
+        ld bc,60
+        call pause
+        ld a,(held)
+        or a
+        jr z,gk1
+        ld b,a
+        ld a,(keys)
+        and b
+        jr nz,gk2
+        ld (held),a
+        jr gk1
+gk2:    ld hl,(repeat)
+        dec hl
+        ld (repeat),hl
+        ld a,h
+        or l
+        jr nz,gk1
+        ld hl,40
+        ld (repeat),hl
+        ld a,(lastkey)
+        jr gk5
+gk3:    and 7fh
+        cp 5bh
+        jr nz,gk4
+        ld a,UP
+gk4:    cp 'a'
+        jr c,gk6
+        cp 'z'+1
+        jr nc,gk6
+        sub 20h
+gk6:    ld (lastkey),a
+        ld hl,arrows            ; which bit of the keyboard is it?
+        ld b,4
+gk7:    cp (hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        jr z,gk8
+        djnz gk7
+        ld c,0
+gk8:    ld hl,held
+        ld (hl),c
+        ld hl,300
+        ld (repeat),hl
+gk5:    pop bc
+        pop de
+        pop hl
+        ret
+arrows: defb UP,08h,DOWN,10h,LEFT,20h,RIGHT,40h
+
+; ---- Numbers and words ----
+
+; 7 digits at HL, to CHL
+num7:   ex de,hl
+        ld hl,0
+        ld c,0
+        ld b,7
+num7a:  push bc
+        push de
+        ld a,c                  ; 10 times AHL
+        ld d,h
+        ld e,l
+        add hl,hl
+        adc a,a
+        add hl,hl
+        adc a,a
+        add hl,de
+        adc a,c
+        add hl,hl
+        adc a,a
+        pop de
+        ld c,a
+        ld a,(de)
+        inc de
+        sub '0'
+        add a,l
+        ld l,a
+        jr nc,num7b
+        inc h
+        jr nz,num7b
+        inc c
+num7b:  ld a,c
+        pop bc
+        ld c,a
+        djnz num7a
+        ret
+
+; 2 digits at HL, to A. HL goes past them
+num2:   ld a,(hl)
+        inc hl
+        sub '0'
+        ld b,a
+        add a,a
+        add a,a
+        add a,b
+        add a,a
+        add a,(hl)
+        inc hl
+        sub '0'
+        ret
+
+; The digits at HL, to DE
+num16:  ld de,0
+num16a: ld a,(hl)
+        sub '0'
+        ret c
+        cp 10
+        ret nc
+        push hl
+        ld h,d
+        ld l,e
+        add hl,hl
+        add hl,hl
+        add hl,de
+        add hl,hl
+        ld e,a
+        ld d,0
+        add hl,de
+        ex de,hl
+        pop hl
+        inc hl
+        jr num16a
+
+; A below 100, as 1 or 2 digits at HL
+dec2:   ld b,'0'
+dec2a:  sub 10
+        jr c,dec2b
+        inc b
+        jr dec2a
+dec2b:  add a,'0'+10
+        ld c,a
+        ld a,b
+        cp '0'
+        jr z,dec2c
+        ld (hl),a
+        inc hl
+dec2c:  ld (hl),c
+        inc hl
+        ret
+dec2v:  ex de,hl
+        call dec2
+        ex de,hl
+        ret
+
+; CHL as 7 places in digits, with spaces before it and a 0 after it
+decimal: ld de,digits
+        ld ix,powers
+        ld b,7
+deca:   push bc
+        ld b,'0'
+decb:   ld a,l                  ; CHL minus the power
+        sub (ix+0)
+        ld l,a
+        ld a,h
+        sbc a,(ix+1)
+        ld h,a
+        ld a,c
+        sbc a,(ix+2)
+        ld c,a
+        jr c,decc
+        inc b
+        jr decb
+decc:   ld a,l
+        add a,(ix+0)
+        ld l,a
+        ld a,h
+        adc a,(ix+1)
+        ld h,a
+        ld a,c
+        adc a,(ix+2)
+        ld c,a
+        ld a,b
+        ld (de),a
+        inc de
+        inc ix
+        inc ix
+        inc ix
+        ld a,c
+        pop bc
+        ld c,a
+        djnz deca
+        xor a
+        ld (de),a
+        ld hl,digits
+        ld b,6
+decd:   ld a,(hl)
+        cp '0'
+        ret nz
+        ld (hl),' '
+        inc hl
+        djnz decd
+        ret
+powers: defb 40h,42h,0fh, 0a0h,86h,01h, 10h,27h,0, 0e8h,3,0, 100,0,0, 10,0,0, 1,0,0
+
+copy0:  ld a,(hl)               ; text with a 0 after it, from HL to DE. DE ends at the 0
+        ld (de),a
+        or a
+        ret z
+        inc hl
+        inc de
+        jr copy0
+
+skip:   ld a,(hl)               ; past spaces
+        cp ' '
+        ret nz
+        inc hl
+        jr skip
+
+capital: ld a,(hl)
+        cp 'a'
+        ret c
+        cp 'z'+1
+        ret nc
+        sub 20h
+        ret
+
+; Z if the word at HL is the one at DE. Then HL goes past it
+word:   push hl
+word1:  ld a,(de)
+        or a
+        jr z,word2
+        ld b,a
+        call capital
+        cp b
+        jr nz,word3
+        inc hl
+        inc de
+        jr word1
+word2:  ld a,(hl)               ; it has to end there
+        cp '!'
+        jr nc,word3
+        pop de
+        xor a
+        ret
+word3:  pop hl
+        or 1
+        ret
+
+; The next name on the command line, to DE. Z if there is none
+argument: call skip
+        ld b,24
+arg1:   call capital
+        cp '!'
+        jr c,arg2
+        ld (de),a
+        inc hl
+        inc de
+        djnz arg1
+arg2:   xor a
+        ld (de),a
+        ld a,b
+        cp 24
+        ret
+
+; Shows DE and stops, for what can't go on
+quitwith: ex de,hl
+        call print
+        ld a,ENTER
+        call dsp
+        jp abort
+
+; ---- Text ----
+
+c_socket: defb 1,1,1,1
+w_get:  defb "GET",0
+w_put:  defb "PUT",0
+w_send: defb "SEND",0
+n_self: defb "DRIVE/CMD",ENTER
+t_title: defb "TRSDRIVE",0
+t_cloud: defb "GOOGLE DRIVE",0
+t_disk: defb "DISK IN DRIVE ",0
+t_page: defb "PAGE ",0
+t_of:   defb " OF ",0
+t_ckeys: defb "ENTER GET   S SEND FILES   R REFRESH   A ADDRESS   Q QUIT",0
+t_dkeys: defb "ENTER SEND   0-7 DRIVE   G GOOGLE DRIVE   R REFRESH   Q QUIT",0
+t_wait: defb "ONE MOMENT...",0
+t_nothing: defb 0
+t_saveas: defb "SAVE AS: ",0
+t_there: defb " IS ON THE DISK. REPLACE IT (Y/N)?",0
+t_onpc: defb " IS THERE. REPLACE IT AND KEEP THE OLD ONE (Y/N)?",0
+t_getting: defb "GETTING ",0
+t_sending: defb "SENDING ",0
+t_saved: defb "SAVED ",0
+t_sent: defb "SENT ",0
+t_notdone: defb "NOT REPLACED.",0
+t_stopped: defb "STOPPED. IT ISN'T SAVED.",0
+t_notsaved: defb "NOT SAVED:",0
+t_empty: defb "THAT FILE IS EMPTY.",0
+t_nofiles: defb "THERE ARE NO FILES ON THIS DISK. TYPE 0-7 FOR ANOTHER.",0
+t_nodisk: defb "THERE'S NO DISK IN DRIVE ",0
+t_badname: defb "THAT ISN'T A NAME FOR A FILE.",0
+t_socket: defb "THE TRS-IO CARD ISN'T READY.",0
+t_reach: defb "I CAN'T REACH THE PC. IS TRSDRIVE RUNNING?",0
+t_broke: defb "THE CONNECTION BROKE.",0
+t_closed: defb "THE CONNECTION BROKE. IT ISN'T COMPLETE.",0
+t_noanswer: defb "NO ANSWER FROM THE PC.",0
+t_strange: defb "THAT ANSWER ISN'T FROM TRSDRIVE. CHECK THE ADDRESS.",0
+t_error: defb " ERROR ",0
+t_address: defb "ADDRESS OF THE PC: ",0
+t_nosave: defb "I CAN'T KEEP THE ADDRESS:",0
+t_first1: defb "   WHICH PC HAS YOUR FILES?",0
+t_first2: defb "   THE TRSDRIVE WINDOW ON THE PC SHOWS ITS ADDRESS, SUCH AS",0
+t_first3: defb "   192.168.1.23. YOU ONLY HAVE TO TYPE IT ONCE.",0
+t_ldos: defb "DRIVE NEEDS LDOS 5.",0
+t_memory: defb "THERE ISN'T ENOUGH MEMORY FOR DRIVE.",0
+t_usage: defb "DRIVE                   LIST OF FILES",ENTER
+        defb "DRIVE GET NAME/EXT      GET A FILE",ENTER
+        defb "DRIVE GET NAME/EXT NEWNAME/EXT:1",ENTER
+        defb "DRIVE PUT NAME/EXT:1    SEND A FILE",0
+
+; ---- What changes ----
+
+model3: defb 0
+full:   defb 0                  ; 1 for the full screen
+view:   defb 0                  ; 0 for the files of the PC, 1 for those on the disk
+drive:  defb "0.",0
+fresh:  defb 0                  ; 1 if the directory is in the buffer
+page:   defb 1,0
+pages:  defb 1
+nrows:  defb 0
+sel:    defb 0
+made:   defb 0                  ; 1 if there's a new file on the disk
+socket: defb 0ffh
+held:   defb 0
+lastkey: defb 0
+repeat: defw 0
+endprog:
+; From here on it isn't in the file
+cmdline: equ endprog
+room:   equ cmdline+2
+index:  equ room+2
+count:  equ index+2
+total:  equ count+1
+done:   equ total+3
+doing:  equ done+3
+where:  equ doing+2
+left:   equ where+2
+longest: equ left+2
+question: equ longest+1
+editing: equ question+2
+digits: equ editing+2
+header: equ digits+8
+request: equ header+8
+rname:  equ request+48
+lname:  equ rname+26
+newhost: equ lname+28
+errtext: equ newhost+40
+fcb:    equ errtext+62
+rows:   equ fcb+32
+stack:  equ rows+rowlen*perpage+300
+secbuf: equ stack
+buffer: equ secbuf+256

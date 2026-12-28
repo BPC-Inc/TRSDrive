@@ -5,8 +5,9 @@ from it and send files to it, without taking out the SD card.
 
 | | |
 |---|---|
-| `trs80/GET.BAS` | on the TRS-80: lists the files and saves the one you pick on disk |
-| `trs80/PUT.BAS` | on the TRS-80: sends a file |
+| `trs80/DRIVE.CMD` | on the TRS-80, with LDOS 5: lists the files, gets them and sends them |
+| `trs80/GET.BAS` | gets files in BASIC. You need it once, to get `DRIVE.CMD` |
+| `trs80/PUT.BAS` | sends files in BASIC |
 | `windows/` | on a Windows PC in the same home: an app that gives them a folder that Google Drive keeps in sync |
 | `trsdrive.py` | what the app runs on. By itself it does the same without a window, on any computer with Python |
 
@@ -18,10 +19,11 @@ too, with or without Google Drive.
 2. Run `TRSDrive-Setup.exe` (Windows 10 or 11, 64-bit). Windows doesn't know who made it, so it may warn you:
    choose **More info**, then **Run anyway**.
 3. In TRSDrive, choose **Use G:\My Drive\TRS80**, or another folder just for this.
-4. Choose **Put GET and PUT in the folder**. They get the address of your PC filled in. Give the PC a
-   fixed address in your router, so that it stays right. TRSDrive tells you when it has changed.
-5. Copy `GET.BAS` to the TRS-80 the way you're used to. It can fetch `PUT.BAS`.
-6. On the TRS-80, with Disk BASIC, for example that of LDOS 5.3.1: `BASIC RUN"GET/BAS"` or `BASIC RUN"PUT/BAS"`
+4. Choose **Put the TRS-80 programs in the folder**. They get the address of your PC filled in. Give the PC
+   a fixed address in your router, so that it stays right. TRSDrive tells you when it has changed.
+5. Copy `GET.BAS` to the TRS-80 the way you're used to. With Disk BASIC, for example that of LDOS 5.3.1, type
+   `BASIC RUN"GET/BAS"` and get `DRIVE/CMD`.
+6. From then on, type `DRIVE` at `LDOS Ready`.
 
 Closing the window leaves TRSDrive running next to the clock. Right-click it there to quit. The PC has to be
 on and awake when the TRS-80 needs it.
@@ -33,17 +35,42 @@ Network & internet). The installer lets the TRS-80 through the firewall on priva
 1. Install [Python](https://www.python.org/downloads/) 3.8 or later.
 2. `python trsdrive.py setup "G:\My Drive\TRS80"`, with your own folder. The app and this share their settings.
 3. `python trsdrive.py`, and leave it running. If Windows asks, allow it on **private** networks.
-4. Change `LOCALHOST` in line 30 of `GET.BAS` and `PUT.BAS` to the address that it shows.
+4. Change `LOCALHOST` in line 30 of `GET.BAS` to the address that it shows. `DRIVE` asks for it by itself.
 
-## Fetch files
-The newest come first. To choose the drive, type a name with it: `PANEL/BAS:1`. Files get names that
-fit a TRS-80: `Control Panel.bas` becomes `CONTROLP/BAS`. Text, such as BASIC programs, gets the line
-ends of a TRS-80. Programs (`.cmd`) and everything else stay as they are. Google's own documents
+## DRIVE
+`DRIVE` shows the files in Google Drive on the whole screen, the newest first.
+
+| Key | |
+|---|---|
+| Up, down | choose a file. Past the end is the next page |
+| Left, right | the page before, the next page |
+| ENTER | get it. Change the name if you like, or add a drive: `PANEL/BAS:1` |
+| S | the files on your disk, to send them with ENTER. 0 to 7 choose the drive, G goes back |
+| R | look again |
+| A | the address of the PC. `DRIVE` keeps it in its own file |
+| BREAK | stop what it's doing |
+| Q | quit |
+
+Or without the screen, for example in a JCL file:
+
+```
+DRIVE GET PANEL/BAS
+DRIVE GET PANEL/BAS PANEL2/BAS:1
+DRIVE PUT WHOIS/BAS:1
+```
+
+A new file only takes the place of an old one on the disk after all of it has arrived, unless it's too big for
+the memory. But if the new one doesn't fit on the disk, the old one is gone too.
+
+`.CMD` also means something to Windows, so don't double-click `DRIVE.CMD` or other TRS-80 programs there.
+
+## Names and text
+Files get names that fit a TRS-80: `Control Panel.bas` becomes `CONTROLP/BAS`. Text, such as BASIC
+programs, gets the line ends of a TRS-80. Programs (`.cmd`) and everything else stay as they are. Google's own documents
 aren't listed, as they're only links: download them as plain text first.
 
-## Send files
-Type the name of a file, or `DIR` or `DIR :1` to see what's on a disk. A file can be up to 65535
-characters. Save a BASIC program with `SAVE"NAME/BAS",A` to be able to read and change it on a PC.
+A file you send can be up to 2 million characters, or 65535 with `PUT.BAS`. Save a BASIC
+program with `SAVE"NAME/BAS",A` to be able to read and change it on a PC.
 
 It asks before it replaces a file. The old one goes to the subfolder `Replaced`, with the date and time
 in its name. In Google Drive, nothing is ever deleted.
@@ -66,9 +93,12 @@ It has no Google Drive program, but [rclone](https://rclone.org/drive/) can do i
 GitHub makes `TRSDrive-Setup.exe` for each change, on Windows, and also installs, uses and removes it there. It's
 under Actions, in the newest run. To make it yourself: `powershell -ExecutionPolicy Bypass -File windows\build.ps1`
 
+`python trs80/build.py` makes `DRIVE.CMD` of `DRIVE.ASM`. It needs `z80asm`, and both files are kept here.
+
 | Test | What it tests |
 |---|---|
 | `python tests/test_trsdrive.py` | `trsdrive.py` |
 | `python tests/test_app.py` | the window of the app |
 | `python tests/installed.py` | the installer, on a Windows computer to try things on |
+| `python tests/drive.py` | `DRIVE` under LDOS for the Model I or III, in the same emulator. It tells what it needs |
 | `python tests/ldos.py` | the BASIC programs under LDOS in [TRS-IO-Emulator](https://github.com/BPC-Inc/TRS-IO-Emulator), with or without the app. It tells what it needs |

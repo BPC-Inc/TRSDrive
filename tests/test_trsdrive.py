@@ -1,5 +1,5 @@
 """Tests trsdrive.py the way GET.BAS and PUT.BAS use it: python tests/test_trsdrive.py"""
-import os, random, socket, sys, tempfile, threading, time
+import os, random, shutil, socket, subprocess, sys, tempfile, threading, time
 
 os.environ["TRSDRIVE_CONFIG"] = os.path.join(tempfile.mkdtemp(), "config.json")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -112,4 +112,15 @@ for _ in range(3000): # what was sent comes back the same
     data = bytes(rnd.choice(b"\r\r\n\t A1\x1a\x00\xc3\xa9" if rnd.random() < .3 else b"\r\tAB \x1a") for _ in range(rnd.randrange(1, 12)))
     if b"\n" not in data and b"\xc3" not in data:
         assert trsdrive.for_trs80("A/TXT", trsdrive.for_pc("A/TXT", data)) == data, data
+
+# ---- The programs for the TRS-80 ----
+
+source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "trs80")
+made = trsdrive.programs(source, "192.168.1.23")
+assert sorted(made) == ["DRIVE/CMD", "GET/BAS", "PUT/BAS"]
+again = trsdrive.drive(made["DRIVE/CMD"], "10.0.0.5")
+assert len(again) == len(made["DRIVE/CMD"]) == os.path.getsize(os.path.join(source, "DRIVE.CMD"))
+assert b"PC=10.0.0.5\0\0\0\0\0" in again[:256] and trsdrive.drive(again, "192.168.1.23") == made["DRIVE/CMD"]
+if shutil.which("z80asm"):
+    subprocess.run([sys.executable, os.path.join(source, "build.py"), "--check"], check=True)
 print("PASS")
