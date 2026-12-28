@@ -6,7 +6,7 @@ MODEL is 1 or 3. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.d
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
-marks, gone. Pictures of the screen go to tests/out.
+marks, programs, gone. Pictures of the screen go to tests/out.
 Linux only. See machine.py for what it needs.
 """
 import os, random, re, shutil, socket, sys, threading, time
@@ -409,6 +409,26 @@ class Marks(Test):
         self.until("LDOS Ready")
 
 
+class Programs(Test):
+    """The programs of LDOS itself: some are hidden, and all may only be run."""
+    def programs(self):
+        self.command("drive put */cmd:0", "FILES SENT: ")
+        assert "NOT SENT" not in self.machine.screen(), self.machine.screen()
+        self.command("drive put pr/flt:0", "SENT PR/FLT")
+        self.command("drive get basic/cmd copy/cmd:1", "SAVED COPY/CMD:1")
+
+    def programs_after(self, system, data):
+        names = [name for name in system.names() if name.endswith("/CMD")] + ["PR/FLT"]
+        assert {"BASIC/CMD", "DRIVE/CMD"} < set(names), names
+        assert len(names) == len(os.listdir(self.folder)), names
+        for name in names:
+            assert self.on_pc(name.replace("/", ".")) == system.read(name), name
+        assert data.read("COPY/CMD") == system.read("BASIC/CMD")
+        before = {name: bytes(entry[:22]) for _, name, entry in Disk(self.disk).entries()}
+        for _, name, entry in system.entries():
+            assert name == "DRIVE/CMD" or before[name][16:22] == bytes(entry[16:22]), name # still protected
+
+
 class Gone(Test):
     """The PC doesn't answer, stops halfway, and comes back."""
     def prepare(self, system, data):
@@ -453,7 +473,7 @@ class Gone(Test):
         assert data.read("OLD/BIN") == b"\0OLD ONE" * 100, "the old one is still there"
 
 
-PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "gone": Gone}
+PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "programs": Programs, "gone": Gone}
 
 if __name__ == "__main__":
     if len(sys.argv) < 5 or sys.argv[1] not in ("1", "3"):

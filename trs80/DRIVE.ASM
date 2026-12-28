@@ -647,7 +647,7 @@ dir2:   inc hl
 dir3:   ld a,(hl)
         cp 0ffh
         jr z,dir9
-        and 0d8h                ; in use, but not hidden or of the system
+        and 0d0h                ; in use, and not of the system. Hidden is fine
         cp 10h
         jr nz,dir8
         ld a,(count)
@@ -1305,7 +1305,11 @@ putfile:
         call another
         ld hl,lname             ; which file it's about
         jp diskfail2
-putopen: ld a,(fcb+8)
+putopen: ld hl,fcb+1            ; LDOS lets its own programs only run. This is just for reading a copy:
+        ld a,(hl)               ; nothing changes on the disk
+        and 0f8h
+        ld (hl),a
+        ld a,(fcb+8)
         ld de,(fcb+12)
         call sizeof
         ld (total),hl

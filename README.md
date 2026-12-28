@@ -65,8 +65,8 @@ DRIVE PUT :1
 
 The last two send a group and a whole disk. When a file is there already, Y replaces it, N leaves it, A replaces
 this and all the others that are there, and BREAK stops. What isn't sent stays marked on the screen, so ENTER
-goes on with it. A whole disk is all the files that `DIR` shows, so not the hidden ones and those of LDOS itself, and
-it doesn't send empty files. They all go to the same folder: a file of another disk with the same name takes the
+goes on with it. A whole disk is every file but the `/SYS` ones of LDOS and empty ones. Hidden and protected
+programs, such as `BASIC/CMD`, are sent too, and the copies aren't hidden or protected. They all go to the same folder: a file of another disk with the same name takes the
 place of the first, which goes to `Replaced`.
 
 A new file only takes the place of an old one on the disk after all of it has arrived, unless it's too big for
