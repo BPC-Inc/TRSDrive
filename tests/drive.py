@@ -5,10 +5,11 @@
 MODEL is 1 or 3. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
-The parts run at the same time, or name some: screen, driver, small, large, typos, replace, gone. Pictures of the screen go to tests/out.
+The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
+marks, gone. Pictures of the screen go to tests/out.
 Linux only. See machine.py for what it needs.
 """
-import os, random, shutil, socket, sys, threading, time
+import os, random, re, shutil, socket, sys, threading, time
 
 from machine import HERE, Disk, Machine
 os.environ["TRSDRIVE_CONFIG"] = os.devnull
@@ -249,7 +250,12 @@ class Typos(Test):
         self.command("drive get", "DRIVE GET NAME/EXT")
         self.command("drive frob x", "DRIVE GET NAME/EXT")
         self.command("drive put nothere/bas", "NOTHERE/BAS File not in directory")
-        self.command("drive put empty/txt:1", "THAT FILE IS EMPTY.")
+        self.command("drive put empty/txt:1", "EMPTY/TXT:1 IS EMPTY.")
+        self.command("drive put */bas", "ADD THE DRIVE, SUCH AS */BAS:1.")
+        self.command("drive put */bas:1", "THERE ARE NO FILES LIKE THAT ON THIS DISK.")
+        self.command("drive put a*b:1", "THAT ISN'T A NAME FOR A FILE.")
+        self.command("drive put :9", "THAT ISN'T A NAME FOR A FILE.")
+        self.command("drive put :5", "THERE'S NO DISK IN DRIVE 5.")
         self.command("drive get a/bin 1bad", "llegal file name")
 
 
@@ -282,6 +288,125 @@ class Replace(Test):
         assert data.read("OLD/BIN") == b"\0NEW ONE" == self.on_pc("OLD.BIN")
         kept = os.listdir(os.path.join(self.folder, "Replaced"))
         assert len(kept) == 1 and self.on_pc("Replaced/" + kept[0]) == b"\0OLD ONE" * 100
+
+
+class Group(Test):
+    """A group of files and a whole disk, with commands."""
+    def prepare(self, system, data):
+        self.files = {f"G{n}/BAS": b"\xff" + BIN.randbytes(300 * n) for n in range(1, 5)}
+        self.files.update({"GAME/CMD": BIN.randbytes(9000), "NOTES": b"\0NOTES", "G1/TXT": b"\0TXT"})
+        for name, content in self.files.items():
+            data.write(name, content)
+        data.write("NOTHING/BAS", b"")
+        self.put("G2.BAS", b"\0OLD 2")
+        self.put("G3.BAS", b"\0OLD 3")
+
+    def sent(self, *names):
+        for name in names:
+            assert self.on_pc(name.replace("/", ".")) == self.files[name], name
+
+    def group(self):
+        self.type("drive put g?/bas:1\n")
+        self.until("G2/BAS IS THERE. REPLACE, KEEP THE OLD ONE (Y/N/A=ALL)?")
+        self.type("n")
+        self.until("G3/BAS IS THERE.")
+        self.type("y")
+        self.until("FILES SENT: 3   NOT SENT: 1\n\nLDOS Ready")
+        self.machine.picture("group.png")
+        self.sent("G1/BAS", "G3/BAS", "G4/BAS")
+        assert self.on_pc("G2.BAS") == b"\0OLD 2"
+        assert sorted(os.listdir(self.folder)) == ["G1.BAS", "G2.BAS", "G3.BAS", "G4.BAS", "Replaced"]
+        self.type("cls\n")
+        time.sleep(.7)
+        self.type("drive put :1\n")
+        self.until("G1/BAS IS THERE.")
+        self.type("a")
+        text = self.until("FILES SENT: 7   NOT SENT: 1\n\nLDOS Ready")
+        assert "NOTHING/BAS:1 IS EMPTY." in text, text
+        self.sent(*self.files)
+        kept = os.listdir(os.path.join(self.folder, "Replaced"))
+        assert len(kept) == 2, kept # the ones that are the same aren't replaced
+
+
+class Marks(Test):
+    """The same on the full screen, with a PC that goes away in between."""
+    def prepare(self, system, data):
+        self.names = [f"M{n:02}/DAT" for n in range(14)] + ["ZED/BAS", "ZOO/BAS"]
+        for name in self.names:
+            data.write(name, b"\0" + name.encode() * 100)
+        data.write("NOTHING/BAS", b"")
+
+    def on(self):
+        return {name.replace(".", "/") for name in os.listdir(self.folder)}
+
+    def marks(self):
+        m = self.machine
+        self.put("a.bin", b"\0A")
+        self.type("drive\n")
+        self.until("PAGE 1 OF 1")
+        self.type("s")
+        self.until("DRIVE/CMD")
+        self.type("1")
+        self.until(" > M00/DAT")
+        time.sleep(.5)
+        self.type(" ")
+        self.until("  *M00/DAT")
+        self.type(" ")
+        self.until("  *M01/DAT")
+        self.key("Up")
+        self.until(" >*M01/DAT")
+        self.type(" ") # not any more
+        self.until("   M01/DAT")
+        self.key("Up", "Up", "Up")
+        self.until("PAGE 2 OF 2")
+        self.key("Left")
+        text = self.until("PAGE 1 OF 2")
+        time.sleep(.5)
+        assert "*M00/DAT" in m.screen() and "*M01" not in m.screen(), m.screen()
+        self.type("m")
+        self.until("*/*_")
+        self.key("Left")
+        self.type("bas\n")
+        self.until("FILES MARKED: 4. ENTER SENDS THEM.")
+        m.picture("marks.png")
+        self.key("Return")
+        self.until("FILES SENT: 3   NOT SENT: 1, STILL MARKED")
+        assert self.on() == {"a/bin", "M00/DAT", "ZED/BAS", "ZOO/BAS"}, self.on()
+        assert "*" not in m.screen(), m.screen()
+        self.key("Right")
+        self.until("*NOTHING/BAS")
+        self.key("Return") # only that one is marked
+        self.until("NOTHING/BAS:1 IS EMPTY.")
+        self.type("m")
+        self.until("*/*_")
+        self.type("\n")
+        self.until("FILES MARKED: 17.")
+        self.server.shutdown()
+        self.server.server_close()
+        self.key("Return")
+        self.until("I CAN'T REACH THE PC")
+        self.serve(self.port)
+        put = self.server.files.put
+        self.server.files.put = lambda *file: (time.sleep(.4), put(*file)) # time to press BREAK
+        self.key("Return")
+        self.until("M00/DAT IS THERE. REPLACE, KEEP THE OLD ONE (Y/N/A=ALL)?")
+        self.type("a")
+        self.until("/17 SENDING")
+        m.run("xdotool", "keydown", "Escape")
+        time.sleep(2) # without looking, as F9 for that lets go of BREAK
+        m.run("xdotool", "keyup", "Escape")
+        time.sleep(1)
+        text = m.screen()
+        assert re.search("STOPPED|NO ANSWER", text), text # it depends on what it was doing
+        assert len(self.on()) < 17, self.on()
+        self.key("Return") # goes on with the rest
+        self.until(" IS THERE.")
+        self.type("a")
+        self.until("NOT SENT: 1, STILL MARKED")
+        for name in self.names:
+            assert self.on_pc(name.replace("/", ".")) == b"\0" + name.encode() * 100, name
+        self.type("q")
+        self.until("LDOS Ready")
 
 
 class Gone(Test):
@@ -328,7 +453,7 @@ class Gone(Test):
         assert data.read("OLD/BIN") == b"\0OLD ONE" * 100, "the old one is still there"
 
 
-PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "gone": Gone}
+PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "gone": Gone}
 
 if __name__ == "__main__":
     if len(sys.argv) < 5 or sys.argv[1] not in ("1", "3"):

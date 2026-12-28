@@ -46,7 +46,9 @@ Network & internet). The installer lets the TRS-80 through the firewall on priva
 | Left, right | the page before, the next page |
 | ENTER | get it. Change the name if you like, or add a drive: `PANEL/BAS:1` |
 | S | the files on your disk, to send them with ENTER. 0 to 7 choose the drive, G goes back |
-| R | look again |
+| SPACE | among the files on your disk: mark one with a `*`, or not any more. ENTER then sends all that are marked |
+| M | mark a group too: `*/BAS`, `G*` or `G?/BAS`. Just ENTER marks the whole disk |
+| R | look again. That also forgets the marks |
 | A | the address of the PC. `DRIVE` keeps it in its own file |
 | BREAK | stop what it's doing |
 | Q | quit |
@@ -57,7 +59,15 @@ Or without the screen, for example in a JCL file:
 DRIVE GET PANEL/BAS
 DRIVE GET PANEL/BAS PANEL2/BAS:1
 DRIVE PUT WHOIS/BAS:1
+DRIVE PUT */BAS:1
+DRIVE PUT :1
 ```
+
+The last two send a group and a whole disk. When a file is there already, Y replaces it, N leaves it, A replaces
+this and all the others that are there, and BREAK stops. What isn't sent stays marked on the screen, so ENTER
+goes on with it. A whole disk is all the files that `DIR` shows, so not the hidden ones and those of LDOS itself, and
+it doesn't send empty files. They all go to the same folder: a file of another disk with the same name takes the
+place of the first, which goes to `Replaced`.
 
 A new file only takes the place of an old one on the disk after all of it has arrived, unless it's too big for
 the memory. But if the new one doesn't fit on the disk, the old one is gone too.
