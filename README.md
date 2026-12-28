@@ -7,7 +7,7 @@ from it and send files to it, without taking out the SD card.
 |---|---|
 | `trs80/DRIVE.CMD` | on the TRS-80, with LDOS 5: lists the files, gets them and sends them |
 | `trs80/GET.BAS` | gets files in BASIC. You need it once, to get `DRIVE.CMD` |
-| `trs80/PUT.BAS` | sends files in BASIC |
+| `trs80/PUT.BAS` | sends files in BASIC, for what can't run `DRIVE` |
 | `windows/` | on a Windows PC in the same home: an app that gives them a folder that Google Drive keeps in sync |
 | `trsdrive.py` | what the app runs on. By itself it does the same without a window, on any computer with Python |
 
@@ -19,9 +19,10 @@ too, with or without Google Drive.
 2. Run `TRSDrive-Setup.exe` (Windows 10 or 11, 64-bit). Windows doesn't know who made it, so it may warn you:
    choose **More info**, then **Run anyway**.
 3. In TRSDrive, choose **Use G:\My Drive\TRS80**, or another folder just for this.
-4. Choose **Put the TRS-80 programs in the folder**. They get the address of your PC filled in. Give the PC
-   a fixed address in your router, so that it stays right. TRSDrive tells you when it has changed.
-5. Copy `GET.BAS` to the TRS-80 the way you're used to. With Disk BASIC, for example that of LDOS 5.3.1, type
+4. Choose **Put DRIVE in the folder**. `DRIVE.CMD` gets the address of your PC filled in. Give the PC a fixed
+   address in your router, so that it stays right. TRSDrive tells you when it has changed.
+5. Only the first time: change `LOCALHOST` in line 30 of `trs80/GET.BAS` to the address that TRSDrive shows, and
+   copy that file to the TRS-80 the way you're used to. With Disk BASIC, for example that of LDOS 5.3.1, type
    `BASIC RUN"GET/BAS"` and get `DRIVE/CMD`.
 6. From then on, type `DRIVE` at `LDOS Ready`.
 
@@ -44,10 +45,10 @@ Network & internet). The installer lets the TRS-80 through the firewall on priva
 |---|---|
 | Up, down | choose a file. Past the end is the next page |
 | Left, right | the page before, the next page |
-| ENTER | get it. Change the name if you like, or add a drive: `PANEL/BAS:1` |
+| ENTER | get it, or all that are marked. Change the name if you like, or add a drive: `PANEL/BAS:1` |
 | S | the files on your disk, to send them with ENTER. 0 to 7 choose the drive, G goes back |
-| SPACE | among the files on your disk: mark one with a `*`, or not any more. ENTER then sends all that are marked |
-| M | mark a group too: `*/BAS`, `G*` or `G?/BAS`. Just ENTER marks the whole disk |
+| SPACE | mark a file with a `*`, or not any more. ENTER then gets or sends all that are marked |
+| M | mark a group too: `*/BAS`, `G*` or `G?/BAS`. Just ENTER marks everything, on all pages |
 | R | look again. That also forgets the marks |
 | A | the address of the PC. `DRIVE` keeps it in its own file |
 | BREAK | stop what it's doing |
@@ -58,16 +59,19 @@ Or without the screen, for example in a JCL file:
 ```
 DRIVE GET PANEL/BAS
 DRIVE GET PANEL/BAS PANEL2/BAS:1
+DRIVE GET */BAS :1
 DRIVE PUT WHOIS/BAS:1
 DRIVE PUT */BAS:1
 DRIVE PUT :1
 ```
 
-The last two send a group and a whole disk. When a file is there already, Y replaces it, N leaves it, A replaces
-this and all the others that are there, and BREAK stops. What isn't sent stays marked on the screen, so ENTER
+The last two send a group and a whole disk, and `DRIVE GET */* :1` gets everything. When a file is there already, Y
+replaces it, N leaves it, A replaces this and all the others that are there, and BREAK stops. What isn't done stays marked on the screen, so ENTER
 goes on with it. A whole disk is every file but the `/SYS` ones of LDOS and empty ones. Hidden and protected
 programs, such as `BASIC/CMD`, are sent too, and the copies aren't hidden or protected. They all go to the same folder: a file of another disk with the same name takes the
 place of the first, which goes to `Replaced`.
+
+`DRIVE` gets at most 255 files at once. A file that it replaces on your disk is gone, unlike in Google Drive.
 
 A new file only takes the place of an old one on the disk after all of it has arrived, unless it's too big for
 the memory. But if the new one doesn't fit on the disk, the old one is gone too.

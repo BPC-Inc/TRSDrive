@@ -91,10 +91,10 @@ class App:
         self.open_button.pack(side="left", padx=size(8))
         self.get_drive = ttk.Button(row, text="Get Google Drive", command=lambda: webbrowser.open(DRIVE_PAGE))
 
-        ttk.Label(main, text="Programs for the TRS-80", style="Head.TLabel").grid(sticky="w")
+        ttk.Label(main, text="DRIVE, the program for the TRS-80", style="Head.TLabel").grid(sticky="w")
         self.programs = text(main)
         self.programs.grid(sticky="w", pady=(size(2), size(6)))
-        self.programs_button = ttk.Button(main, text="Put the TRS-80 programs in the folder", command=self.put_programs)
+        self.programs_button = ttk.Button(main, text="Put DRIVE in the folder", command=self.put_programs)
         self.programs_button.grid(sticky="w", pady=(0, size(16)))
 
         ttk.Label(main, text="Activity", style="Head.TLabel").grid(sticky="w")
@@ -147,11 +147,11 @@ class App:
         self.programs_button.state(["!disabled" if folder and not self.problem and self.address != "?" else "disabled"])
         last = self.config.get("programs_address")
         if last and self.address not in ("?", last):
-            say = (f"This PC's address was {last} and is now {self.address}, so the programs on the TRS-80 can't find "
-                   "it. Give the PC a fixed address in your router, or put new programs in the folder.")
+            say = (f"This PC's address was {last} and is now {self.address}, so DRIVE on the TRS-80 can't find it. "
+                   "Press A in DRIVE and type the new one. A fixed address in your router prevents this.")
         else:
-            say = ("DRIVE.CMD fetches and sends files. GET.BAS is for fetching DRIVE.CMD the first time. This adds "
-                   "them, and PUT.BAS, with this PC's address filled in.")
+            say = ("Type DRIVE on the TRS-80 to fetch and send files. This puts the newest DRIVE.CMD in the folder, "
+                   "with this PC's address filled in. Fetch it with the DRIVE that you have, and save it as DRIVE/CMD.")
         self.programs.configure(text=say)
         if self.tray:
             self.tray.title = f"TRSDrive: {title}"
@@ -207,7 +207,7 @@ class App:
         except trsdrive.Problem as problem:
             return messagebox.showerror("TRSDrive", str(problem), parent=self.root)
         self.save(programs_address=self.address)
-        self.happened(f"Put DRIVE.CMD, GET.BAS and PUT.BAS in the folder, for {self.address}")
+        self.happened(f"Put DRIVE.CMD in the folder, for {self.address}")
         self.refresh()
 
     def set_along(self):

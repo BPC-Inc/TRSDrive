@@ -36,7 +36,7 @@ import unicodedata
 # It only touches what is right in that folder, and never destroys anything: a file that is replaced
 # goes to the folder OLD in it.
 
-VERSION = "0.11.1"
+VERSION = "0.12.0"
 PORT = 8089
 CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
 PAGE, ROW = 11, 58
@@ -300,17 +300,9 @@ def drive(program, address):
 
 
 def programs(source, address):
-    """DRIVE.CMD, GET.BAS and PUT.BAS from the folder source, with the address of this computer filled in."""
+    """DRIVE.CMD from the folder source, with the address of this computer filled in."""
     with open(os.path.join(source, "DRIVE.CMD"), "rb") as file:
-        result = {"DRIVE/CMD": drive(file.read(), address)}
-    for name in ("GET", "PUT"):
-        with open(os.path.join(source, name + ".BAS"), encoding="ascii") as file:
-            text = file.read()
-        text, n = re.subn('(?m)^30 H\\$=".*"$', f'30 H$="{address}"', text)
-        if n != 1:
-            raise ValueError(f"{name}.BAS has no line 30 to change")
-        result[name + "/BAS"] = text.replace("\n", "\r").encode("ascii")
-    return result
+        return {"DRIVE/CMD": drive(file.read(), address)}
 
 
 def setup(folder):
@@ -333,7 +325,7 @@ def main():
     with Server(("", int(os.environ.get("TRSDRIVE_PORT", PORT))), Handler) as server:
         server.files = Files(folder)
         log(f"Ready, with {folder}")
-        log(f"DRIVE on the TRS-80 asks for the address of this computer: {own_address()}. For GET.BAS and PUT.BAS it goes in line 30.")
+        log(f"DRIVE on the TRS-80 asks for the address of this computer: {own_address()}.")
         try:
             server.serve_forever()
         except KeyboardInterrupt:

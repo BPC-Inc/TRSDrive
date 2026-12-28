@@ -3,6 +3,7 @@
 ;
 ;   DRIVE                      the list of files, full screen
 ;   DRIVE GET name (as name)   gets one file
+;   DRIVE GET */BAS :1         gets a group of files, or with */* all of them
 ;   DRIVE PUT name             sends one file
 ;   DRIVE PUT */BAS:1          sends a group of files, or with :1 the whole disk
 ;
@@ -43,6 +44,8 @@ rowlen: equ 58                  ; as in trsdrive.py, like perpage
 perpage: equ 11
 piece:  equ 2048                ; how much goes through the card at once
 wide:   equ 64
+pick:   equ 12                  ; a name in the list of what's marked on the PC, as in a row
+picked: equ 256*pick            ; how much of the buffer that list has
 
 UP:     equ 0bh                 ; the ROM says 5BH, KI/DVR of LDOS 0BH
 DOWN:   equ 0ah
@@ -115,23 +118,33 @@ usage:  ld de,t_usage
 cmdget: ld de,rname
         call argument
         jr z,usage
-        call skip
-        cp ' '
-        jr nc,cmdas
-        push hl                 ; the same name
-        ld hl,rname
         ld de,lname
-        call copy0
-        pop hl
-        jr cmdg2
-cmdas:  ld de,lname
         call argument
         call skip
         cp ' '
         jr nc,usage
-cmdg2:  call needaddr
+        call needaddr
         jr c,cmdend
-        call getfile
+        ld hl,rname
+        call isgroup
+        jr nz,cmdg1
+        call getgroup
+        jr cmdend
+cmdg1:  ld a,(lname)
+        or a
+        jr z,cmdg2
+        cp ':'
+        jr nz,cmdg3
+        ld a,(lname+1)          ; the same name, on that drive
+        ld (drive),a
+        or a                    ; NZ
+cmdg2:  push af
+        ld hl,rname
+        ld de,lname
+        call copy0
+        pop af
+        call nz,ondrive
+cmdg3:  call getfile
         jr cmdend
 cmdput: ld de,lname
         call argument
@@ -141,6 +154,7 @@ cmdput: ld de,lname
         jr nc,usage
         call needaddr
         jr c,cmdend
+        ld hl,lname
         call isgroup
         jr z,cmdgroup
         call putfile
@@ -190,6 +204,10 @@ key:    call getkey
         jr z,again
         cp 'A'
         jp z,address
+        cp ' '
+        jp z,markone
+        cp 'M'
+        jp z,markmore
         ld b,a
         ld a,(view)
         or a
@@ -199,11 +217,7 @@ key:    call getkey
         jp nz,key
         ld a,1                  ; to the files on the disk
         jr turn
-diskkey: cp ' '
-        jp z,markone
-        cp 'M'
-        jp z,markmore
-        cp 'G'
+diskkey: cp 'G'
         jr nz,notg
         xor a                   ; to the files of the PC
 turn:   ld (view),a
@@ -223,6 +237,7 @@ notg:   cp '0'
 again:  call clearmsg
 reread: xor a
         ld (fresh),a
+        ld (picks),a
         jp reload
 bye:    call cls
         ld a,0eh
@@ -291,7 +306,19 @@ topage: ld b,a
 markone: ld a,(nrows)           ; marks a file, or not any more, and goes to the next
         or a
         jp z,key
-        ld a,(sel)
+        ld a,(view)
+        or a
+        jr nz,marko1
+        call selrow
+        push hl
+        call findpick
+        pop de
+        ld (hl),0
+        jr z,marko2
+        ex de,hl
+        call addpick
+        jr marko2
+marko1: ld a,(sel)
         add a,a
         ld e,a
         ld d,0
@@ -301,12 +328,12 @@ markone: ld a,(nrows)           ; marks a file, or not any more, and goes to the
         ld a,(hl)
         xor 1
         ld (hl),a
-        call showmarks
+marko2: call showmarks
         jp godown
 markmore: ld a,(nrows)
         or a
         jp z,key
-        ld hl,t_all             ; which is the whole disk
+        ld hl,t_all             ; which is everything
         ld de,lname
         call copy0
         ld hl,t_which
@@ -319,16 +346,40 @@ markmore: ld a,(nrows)
         or a                    ; the drive is the one that's on the screen
         ld hl,t_badname
         jr nz,markm1
-        call markgroup
-        ld hl,t_nomatch
+        ld a,(view)
+        or a
+        jr nz,markm2
+        ld hl,(page)            ; it goes through all pages, and then back
+        ld a,(sel)
+        ld h,a
+        push hl
+        call pickgroup
+        pop hl
+        jp c,failed
+        ld a,l
+        ld (page),a
+        ld a,h
+        ld (sel),a
+        call loadpage
+        jp c,failed
+        call drawrows
+        ld a,(some)
+        or a
+        jr markm3
+markm2: call markgroup
+markm3: ld hl,t_nomatch
         jr z,markm1
         call showmarks
         ld hl,t_marked
         call say
         call marked
         call saybyte
+        ld a,(view)
+        or a
         ld hl,t_enter
-        call print
+        jr nz,markm4
+        ld hl,t_entget
+markm4: call print
         jp key
 markm1: call say
         jp key
@@ -336,25 +387,26 @@ markm1: call say
 choose: ld a,(nrows)
         or a
         jp z,again
-        ld a,(view)
-        or a
-        jr z,choose1
         call marked
         jr z,choose1
-        call sendmarked
+        ld a,(view)
+        or a
+        jr nz,choose2
+        ld hl,t_ondrive
+        call say
+choose3: call getkey
+        cp BREAK
+        jp z,cancel
+        cp '0'
+        jr c,choose3
+        cp '8'
+        jr nc,choose3
+        ld (target),a
+choose2: call sendmarked
         call showmarks
         jp key
-choose1:
-        call selrow             ; the name is in the first 12
-        ld de,rname
-        ld bc,12
-        ldir
-        ld hl,rname+12
-trim:   ld (hl),0
-        dec hl
-        ld a,(hl)
-        cp ' '
-        jr z,trim
+choose1: call selrow
+        call rowname
         ld hl,rname
         ld de,lname
         call copy0
@@ -386,6 +438,7 @@ address: call askaddr
         xor a
         ld (view),a
         ld (sel),a
+        ld (picks),a
         inc a
         ld (page),a
         call frame
@@ -540,30 +593,48 @@ mark:   ld c,a
         ld (hl),c
         ret
 
-; Shows * before the files on the disk that are marked
-showmarks: ld a,(view)
-        or a
-        ret z
-        ld a,(nrows)
+; Shows * before the files that are marked
+showmarks: ld a,(nrows)
         or a
         ret z
         ld b,a
-        ld hl,(first)
         ld de,video+2*wide+2
+        ld a,(view)
+        or a
+        ld hl,(first)
+        jr nz,showm1
+        ld hl,rows
 showm1: push hl
+        push de
+        push bc
+        ld a,(view)
+        or a
+        jr z,showm2
         call entrymark
         ld a,(hl)
         or a
-        ld a,' '
-        jr z,showm2
         ld a,'*'
-showm2: ld (de),a
+        jr nz,showm3
+        jr showm4
+showm2: call findpick
+        ld a,'*'
+        jr z,showm3
+showm4: ld a,' '
+showm3: pop bc
+        pop de
+        ld (de),a
         ld hl,wide
         add hl,de
         ex de,hl
         pop hl
-        inc hl
-        inc hl
+        push de
+        ld a,(view)
+        or a
+        ld de,2
+        jr nz,showm5
+        ld de,rowlen
+showm5: add hl,de
+        pop de
         djnz showm1
         ret
 
@@ -864,9 +935,8 @@ size1:  ld h,e
 
 ; ---- A group of files ----
 
-; Z if lname is a group: */BAS:1, /BAS:1 or :1
-isgroup: ld hl,lname
-        ld a,(hl)
+; Z if the name at HL is a group: */BAS:1, /BAS:1 or :1
+isgroup: ld a,(hl)
         cp '/'
         ret z
         cp ':'
@@ -885,6 +955,7 @@ isgr1:  ld a,(hl)
 ; Makes 11 places in wanted of the group at HL, as in the directory, with ? where anything is fine.
 ; A is what comes after it, and HL where that is
 pattern: ld de,wanted
+pattern1:
         ld b,8
         ld a,(hl)
         cp '/'
@@ -946,25 +1017,15 @@ markg1: push bc
         push hl
         ld de,5
         add hl,de
-        ld de,wanted
-        ld b,11
-markg2: ld a,(de)
-        cp '?'
-        jr z,markg3
-        cp (hl)
-        jr nz,markg4
-markg3: inc hl
-        inc de
-        djnz markg2
+        call matches
         pop hl
-        push hl
+        jr nz,markg4
         ld de,4
         add hl,de
         ld a,1
         ld (hl),a
         ld (some),a
 markg4: pop hl
-        pop hl
         inc hl
         inc hl
         pop bc
@@ -973,8 +1034,155 @@ markg4: pop hl
         or a
         ret
 
+; Z if the 11 characters at HL are a name that's wanted
+matches: ld de,wanted
+        ld b,11
+match1: ld a,(de)
+        cp '?'
+        jr z,match2
+        cp (hl)
+        ret nz
+match2: inc hl
+        inc de
+        djnz match1
+        xor a
+        ret
+
+; The files of the PC come in pages, so the names of those that are marked are kept in the buffer.
+; A 0 is where one was
+
+; Z if the row at HL is in there, and then HL is where. Otherwise HL is only somewhere harmless
+findpick: ld a,(picks)
+        or a
+        jr z,findp4
+        ld b,a
+        ld de,buffer
+findp1: push bc
+        push hl
+        push de
+        ld b,pick
+findp2: ld a,(de)
+        cp (hl)
+        jr nz,findp3
+        inc hl
+        inc de
+        djnz findp2
+        pop hl
+        pop de
+        pop bc
+        xor a
+        ret
+findp3: pop de
+        ld hl,pick
+        add hl,de
+        ex de,hl
+        pop hl
+        pop bc
+        djnz findp1
+findp4: ld hl,spare
+        or 1
+        ret
+
+; Puts the row at HL in there, if it isn't yet and there's room
+addpick: push hl
+        call findpick
+        pop hl
+        ret z
+        push hl
+        ld hl,buffer
+        ld de,pick
+        ld a,(picks)
+        or a
+        jr z,addp2
+        ld b,a
+addp1:  ld a,(hl)
+        or a
+        jr z,addp3
+        add hl,de
+        djnz addp1
+addp2:  ld a,(picks)
+        inc a
+        jr z,addp4
+        ld (picks),a
+addp3:  ex de,hl
+        pop hl
+        ld bc,pick
+        ldir
+        ret
+addp4:  pop hl
+        ret
+
+; Marks the files of the PC that are wanted too, and some is 0 if there are none. Carry if it can't
+pickgroup: xor a
+        ld (some),a
+        inc a
+pickg1: ld (page),a
+        call loadpage
+        ret c
+        ld hl,rows
+        ld a,(nrows)
+        ld b,a
+pickg2: push bc
+        push hl
+        call rowname
+        ld hl,rname
+        ld de,having
+        call pattern1
+        ld hl,having
+        call matches
+        pop hl
+        jr nz,pickg3
+        ld a,1
+        ld (some),a
+        push hl
+        call addpick
+        pop hl
+pickg3: ld de,rowlen
+        add hl,de
+        pop bc
+        djnz pickg2
+        ld a,(pages)
+        ld b,a
+        ld a,(page)
+        cp b
+        inc a
+        jr c,pickg1
+        or a
+        ret
+
+; The name in the row at HL, to rname
+rowname: ld de,rname
+        ld bc,pick
+        ldir
+        ld hl,rname+pick
+rown1:  ld (hl),0
+        dec hl
+        ld a,(hl)
+        cp ' '
+        jr z,rown1
+        ret
+
 ; How many files are marked, in A. Z if there are none
-marked: ld hl,(index)
+marked: ld a,(view)
+        or a
+        jr nz,marked2
+        ld a,(picks)
+        or a
+        ret z
+        ld b,a
+        ld c,0
+        ld hl,buffer
+        ld de,pick
+marked3: ld a,(hl)
+        or a
+        jr z,marked4
+        inc c
+marked4: add hl,de
+        djnz marked3
+        ld a,c
+        or a
+        ret
+marked2: ld hl,(index)
         ld a,(count)
         ld b,a
         ld c,0
@@ -998,20 +1206,16 @@ putgroup: ld hl,lname
         jr z,putg1
         cp ':'
         jr nz,putg2
-        inc hl
-        ld a,(hl)
+        call drivespec
+        jr c,putg2
         ld (drive),a
-        inc hl
-        sub '0'
-        cp 8
-        jr nc,putg2
-        ld a,(hl)
-        or a
-        jr nz,putg2
+        ld a,1
+        ld (view),a
         call diskpage
         ret c
         call markgroup
-        jr nz,sendmarked
+        jp nz,sendmarked
+putg3:
         ld hl,t_nomatch
         jp fail
 putg1:  ex de,hl
@@ -1019,8 +1223,52 @@ putg1:  ex de,hl
 putg2:  ld hl,t_badname
         jp fail
 
-; Sends the files that are marked, and those that are sent aren't marked any more. When one can't be
-; sent it goes on with the next, but not without the PC or after BREAK. Carry if not all are sent
+; Gets the group in rname, to the drive in lname if there is one. Carry if not all of it is here
+getgroup: xor a
+        ld (target),a
+        ld hl,rname             ; */BAS:1 is fine too
+        call pattern
+        or a
+        call nz,getg1
+        jr c,putg2
+        ld hl,lname
+        ld a,(hl)
+        or a
+        call nz,getg1
+        jr c,putg2
+        call pickgroup
+        ret c
+        ld a,(some)
+        or a
+        jr z,putg3
+        jr sendmarked
+getg1:  call drivespec
+        ret c
+        ld (target),a
+        ret
+
+; The drive in A, of a : and 0 to 7 at HL. Carry if that's not what's there
+drivespec: ld a,(hl)
+        cp ':'
+        jr nz,drives1
+        inc hl
+        ld a,(hl)
+        cp '0'
+        ret c
+        cp '8'
+        jr nc,drives1
+        ld b,a
+        inc hl
+        ld a,(hl)
+        or a
+        ld a,b
+        ret z
+drives1: scf
+        ret
+
+; Sends the files that are marked, or gets those of the PC, and what's done isn't marked any more.
+; When one can't be done it goes on with the next, but not without the PC, after BREAK or with a full
+; disk. Carry if not all are done
 sendmarked: call marked
         ld (members),a
         ld a,1
@@ -1030,12 +1278,41 @@ sendmarked: call marked
         ld (sent),a
         ld (always),a
         ld hl,(index)
-        ld (next1),hl
-        ld a,(count)
+        ld de,(count)
+        ld a,(view)
+        or a
+        jr nz,sendm0
+        ld hl,buffer
+        ld de,(picks)
+sendm0: ld (next1),hl
+        ld a,e
 sendm1: ld (togo),a
         or a
-        jr z,sendm5
+        jp z,sendm5
+        ld a,(view)
+        or a
+        jr nz,sendm7
         ld hl,(next1)
+        ld a,(hl)
+        push hl
+        ld de,pick
+        add hl,de
+        ld (next1),hl
+        pop hl
+        or a
+        jr z,sendm4
+        push hl
+        call rowname
+        ld hl,rname
+        ld de,lname
+        call copy0
+        ld a,(target)
+        or a
+        call nz,ondrive1
+        call onemore
+        call getfile
+        jr sendm9
+sendm7: ld hl,(next1)
         push hl
         inc hl
         inc hl
@@ -1051,12 +1328,9 @@ sendm1: ld (togo),a
         ld de,lname
         call nameof
         call ondrive
-        ld hl,member
-        inc (hl)
-        xor a
-        ld (goon),a
+        call onemore
         call putfile
-        pop hl
+sendm9: pop hl
         jr c,sendm2
         ld (hl),0
         ld hl,sent
@@ -1081,13 +1355,20 @@ sendm5: ld a,(members)
         dec a
         jr z,sendm8
         ld hl,t_filessent
+        ld de,t_unsent
+        ld a,(view)
+        or a
+        jr nz,sendm10
+        ld hl,t_filessaved
+        ld de,t_unsaved
+sendm10: push de
         call say
         ld a,(sent)
         call saybyte
+        pop hl
         call unsent
         jr z,sendm8
         push af
-        ld hl,t_unsent
         call print
         pop af
         call saybyte
@@ -1106,6 +1387,11 @@ unsent: ld a,(sent)
         ld a,(members)
         sub b
         ret
+onemore: ld hl,member
+        inc (hl)
+        xor a
+        ld (goon),a
+        ret
 nextline: ld a,(full)           ; without the full screen, each file has a line
         or a
         ret nz
@@ -1117,10 +1403,10 @@ saybyte: ld l,a
         jp saynum
 
 ; Adds the drive that's on the screen to a name that ends at DE
-ondrive: ex de,hl
+ondrive: ld a,(drive)
+ondrive1: ex de,hl
         ld (hl),':'
         inc hl
-        ld a,(drive)
         ld (hl),a
         inc hl
         ld (hl),0
@@ -1159,8 +1445,15 @@ there1: ld a,(hl)
         inc hl
         ld (hl),0
 there2: call close              ; it stays as it is until the new one is here
+        ld a,(always)
+        or a
+        jr nz,getit
         ld hl,t_there
-        call confirm
+        ld a,(group)
+        or a
+        jr z,there3
+        ld hl,t_thergroup
+there3: call confirm
         ret c
 getit:  ld hl,request
         ld (hl),'@'
@@ -1185,9 +1478,11 @@ getit:  ld hl,request
         ld (doing),hl
 getmore:
         ; As much as fits in memory, before the disk is touched
-        ld hl,buffer
+        ld hl,buffer+picked
         ld (where),hl
         ld hl,(room)
+        ld de,-picked
+        add hl,de
         ld (left),hl
 get1:   call progress
         call stopkey
@@ -1220,7 +1515,7 @@ get4:   ld a,(made)
         jr nz,get4a
         call create
         jr nz,getdisk
-get4a:  ld hl,buffer
+get4a:  ld hl,buffer+picked
 get5:   ex de,hl                ; DE is what's next
         ld hl,(where)
         or a
@@ -1255,6 +1550,9 @@ get6:   call remains
         ret
 
 getdisk: push af                ; A is the error
+        and 3fh
+        cp 37                   ; the old one is protected, but the next file may be fine
+        call z,another
         call hangup
         call getkill
         pop af
@@ -1638,6 +1936,8 @@ reply1: push bc
 reply2: ld (hl),0
         ld a,(request+1)        ; it doesn't want this file, but maybe the next
         cp 'P'
+        call z,another
+        cp 'G'
         call z,another
         call hangup
         ld hl,errtext
@@ -2348,13 +2648,18 @@ t_cloud: defb "GOOGLE DRIVE",0
 t_disk: defb "DISK IN DRIVE ",0
 t_page: defb "PAGE ",0
 t_of:   defb " OF ",0
-t_ckeys: defb "ENTER GET   S SEND FILES   R REFRESH   A ADDRESS   Q QUIT",0
+t_ckeys: defb "ENTER GET  SPACE MARK  M GROUP/ALL  S SEND  A ADDRESS  Q QUIT",0
 t_dkeys: defb "ENTER SEND  SPACE MARK  M GROUP/ALL  0-7 DRIVE  G GOOGLE  Q QUIT",0
 t_all:  defb "*/*",0
 t_which: defb "MARK WHICH FILES, SUCH AS */BAS: ",0
 t_marked: defb "FILES MARKED: ",0
 t_enter: defb ". ENTER SENDS THEM.",0
-t_nomatch: defb "THERE ARE NO FILES LIKE THAT ON THIS DISK.",0
+t_entget: defb ". ENTER GETS THEM.",0
+t_ondrive: defb "SAVE THEM ON WHICH DRIVE (0-7)?",0
+t_filessaved: defb "FILES SAVED: ",0
+t_unsaved: defb "   NOT SAVED: ",0
+t_thergroup: defb " IS ON THE DISK. REPLACE IT (Y/N/A=ALL)?",0
+t_nomatch: defb "THERE ARE NO FILES LIKE THAT.",0
 t_whichdrive: defb "ADD THE DRIVE, SUCH AS */BAS:1.",0
 t_filessent: defb "FILES SENT: ",0
 t_unsent: defb "   NOT SENT: ",0
@@ -2393,6 +2698,8 @@ t_memory: defb "THERE ISN'T ENOUGH MEMORY FOR DRIVE.",0
 t_usage: defb "DRIVE                   LIST OF FILES",ENTER
         defb "DRIVE GET NAME/EXT      GET A FILE",ENTER
         defb "DRIVE GET NAME/EXT NEWNAME/EXT:1",ENTER
+        defb "DRIVE GET */BAS :1      GET A GROUP",ENTER
+        defb "DRIVE GET */* :1        GET EVERYTHING",ENTER
         defb "DRIVE PUT NAME/EXT:1    SEND A FILE",ENTER
         defb "DRIVE PUT */BAS:1       SEND A GROUP",ENTER
         defb "DRIVE PUT :1            SEND A WHOLE DISK",0
@@ -2409,6 +2716,8 @@ pages:  defb 1
 nrows:  defb 0
 sel:    defb 0
 group:  defb 0                  ; 1 while it sends a group
+picks:  defb 0,0                ; how many places the list of names has, of files of the PC
+target: defb 0                  ; the drive for those, or 0 for any
 always: defb 0                  ; 1 to replace all that are there
 made:   defb 0                  ; 1 if there's a new file on the disk
 socket: defb 0ffh
@@ -2420,10 +2729,12 @@ endprog:
 cmdline: equ endprog
 room:   equ cmdline+2
 index:  equ room+2
-count:  equ index+2
-first:  equ count+1             ; where the list has the first of this page
+count:  equ index+2             ; and a place that DE gets too
+first:  equ count+2             ; where the list has the first of this page
 wanted: equ first+2
-some:   equ wanted+11
+having: equ wanted+11
+spare:  equ having+11
+some:   equ spare+1
 members: equ some+1             ; how many files the group has, and which one this is
 member: equ members+1
 sent:   equ member+1

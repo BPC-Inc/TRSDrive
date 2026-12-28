@@ -6,7 +6,7 @@ compares. Takes about a minute and leaves pictures of the screen in tests/out.
 EMULATOR is sdltrs from TRS-IO-Emulator, ROM that of a Model III and
 LDOS-DISK the ld3-531.dsk from https://www.tim-mann.org/misosys.html. It works on a copy.
 With app, the window of the Windows app answers the TRS-80, instead of trsdrive.py alone.
-The TRS-80 programs get the address of this computer filled in, the way the app does it.
+The TRS-80 programs get the address of this computer filled in.
 Linux only. Needs Xvfb, xdotool, xclip and ImageMagick.
 """
 import os, random, shutil, subprocess, sys, time
@@ -55,7 +55,8 @@ def enter(text, wait):
 
 
 def program(name):
-    text = trsdrive.programs(os.path.join(top, "trs80"), address)[name].decode().replace("\r", "\n")
+    with open(os.path.join(top, "trs80", name.replace("/", ".")), encoding="ascii") as file:
+        text = file.read().replace("LOCALHOST", address)
     text = "NEW\n" + text.replace("P=8089", "P=" + PORT)
     subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE, **quiet).communicate(text.encode())
     key("alt+v")

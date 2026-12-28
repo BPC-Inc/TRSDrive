@@ -64,19 +64,16 @@ until(lambda: it.title["text"] == "Ready", "gets ready")
 assert "192.168.1.23" in it.detail["text"] and not it.suggest.winfo_manager()
 
 # The programs, and an older one that isn't lost
-with open(os.path.join(folder, "GET.BAS"), "w") as file:
+with open(os.path.join(folder, "DRIVE.CMD"), "w") as file:
     file.write("OLD ONE")
 it.programs_button.invoke()
-assert not errors and sorted(os.listdir(folder)) == ["DRIVE.CMD", "GET.BAS", "PUT.BAS", "Replaced"]
+assert not errors and sorted(os.listdir(folder)) == ["DRIVE.CMD", "Replaced"]
 assert open(os.path.join(folder, "Replaced", os.listdir(os.path.join(folder, "Replaced"))[0])).read() == "OLD ONE"
-for name in ("GET", "PUT"):
-    got = fetch(f"@G{name}/BAS")
-    assert b'\r30 H$="192.168.1.23"\r' in got and b"LOCALHOST" not in got and b"\n" not in got
 got = fetch("@GDRIVE/CMD")
 assert got[8:12] == b"\x01\x02\x00\x52" and b"TRSDRIVE PC=192.168.1.23\0" in got[:270]
 it.programs_button.invoke() # nothing new, nothing replaced
 assert len(os.listdir(os.path.join(folder, "Replaced"))) == 1
-until(lambda: "127.0.0.1 fetched PUT/BAS" in it.activity.get("end") or "fetched" in str(it.activity.get(0, "end")), "tells what happened")
+until(lambda: "127.0.0.1 fetched DRIVE/CMD" in it.activity.get("end") or "fetched" in str(it.activity.get(0, "end")), "tells what happened")
 
 # Another address
 trsdrive.own_address = lambda: "192.168.1.99"
