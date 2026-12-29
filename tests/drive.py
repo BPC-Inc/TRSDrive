@@ -12,6 +12,7 @@ Model III that starts one of these from a floppy disk, JV3 or DMK, or with FREHD
 FREHD.ROM is another one than for the Model I, and ROM has to start it, as model3-frehd.bin of TRS-IO does. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
+That isn't the same as the real one, though: BREAK works differently under NEWDOS/80. TRS-IO has level2.bin.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
 marks, programs, getgroup, getmarks, wait, gone. Pictures of the screen go to tests/out.
 Linux only. See machine.py for what it needs.
@@ -151,6 +152,7 @@ class Screen(Test):
         self.type(self.address[8:] + "\n")
         text = self.until("PAGE 1 OF 2")
         rows = text.split("\n")
+        assert re.fullmatch(rf"TRSDRIVE {re.escape(trsdrive.VERSION)}  +GOOGLE DRIVE  +PAGE 1 OF 2 *", rows[0]), rows[0]
         assert rows[2].startswith(" > CONTROLP/BAS") and rows[3].startswith("   GAME/CMD"), text
         assert "3000" in rows[3] and rows[12].strip().startswith("F8/TXT"), text
         time.sleep(.5)
@@ -185,6 +187,7 @@ class Screen(Test):
         self.type("1")
         text = self.until(" > APPLE/TXT")
         assert " > APPLE/TXT" in text and "PAGE 1 OF 2" in text, text
+        assert text.startswith(f"TRSDRIVE {trsdrive.VERSION} ") and "  DISK IN DRIVE 1  " in text, text
         names = [row.split()[0] for row in text.replace(">", " ").split("\n")[2:13]]
         assert names == sorted(names), names
         m.picture("disk.png")

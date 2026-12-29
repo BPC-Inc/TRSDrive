@@ -512,7 +512,7 @@ frame:  call cls
         ld hl,t_disk
         ld de,t_dkeys
 frame2: push de
-        ld de,video+11
+        ld de,video+18
         call put0
         ld a,(view)
         or a
@@ -2776,14 +2776,14 @@ gk1:    call kbd
         jr nz,gk3
         ld bc,60
         call pause
-        call isnd3              ; NEWDOS/80 for the Model III keeps BREAK for itself
+        call isnewdos           ; NEWDOS/80 keeps BREAK for itself
         jr nz,gk1a
         ld a,(keys)
         and 04h
         jr nz,gkbreak
         ld (broke),a
         jr gk1a
-gkbreak: call isnd3
+gkbreak: call isnewdos
         ld a,BREAK
         jr nz,gk3
         ld hl,broke             ; just once until it's up again
@@ -2910,7 +2910,7 @@ isabs2: pop bc
 isnd3:  ld a,(model3)
         dec a
         ret nz
-        ld a,(ndver)
+isnewdos: ld a,(ndver)          ; and this is Z on that for the Model I too
         cp 82h
         ret
 arrows: defb UP,08h,DOWN,10h,LEFT,20h,RIGHT,40h
@@ -3144,7 +3144,9 @@ n_self: defb "DRIVE/CMD",ENTER
 n_boot: defb "BOOT/SYS:0",ENTER
 n_dir:  defb "DIR/SYS:"
 n_dirdrv: defb "0",ENTER
-t_title: defb "TRSDRIVE",0
+t_title: defb "TRSDRIVE "
+        include "version.inc"    ; "0.17.1", from trsdrive.py by way of build.py
+        defb 0
 t_cloud: defb "GOOGLE DRIVE",0
 t_disk: defb "DISK IN DRIVE ",0
 t_page: defb "PAGE ",0
@@ -3239,7 +3241,7 @@ held:   defb 0
 absent: defb 0                  ; a bit for each drive that nofdc found, 0 for none
 nodrive: defb "0.",0
 nameend: defw 0
-broke:  defb 0                  ; 1 while BREAK is down, for isnd3
+broke:  defb 0                  ; 1 while BREAK is down, for isnewdos
 lastkey: defb 0
 repeat: defw 0
 endprog:

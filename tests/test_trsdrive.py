@@ -141,6 +141,7 @@ assert sorted(made) == ["DRIVE/CMD"]
 again = trsdrive.drive(made["DRIVE/CMD"], "10.0.0.5")
 assert len(again) == len(made["DRIVE/CMD"]) == os.path.getsize(os.path.join(source, "DRIVE.CMD"))
 assert b"PC=10.0.0.5\0\0\0\0\0" in again[:256] and trsdrive.drive(again, "192.168.1.23") == made["DRIVE/CMD"]
+assert f"TRSDRIVE {trsdrive.VERSION}\0".encode() in again, "run trs80/build.py: DRIVE.CMD shows another version"
 if shutil.which("z80asm"):
     subprocess.run([sys.executable, os.path.join(source, "build.py"), "--check"], check=True)
 print("PASS")
