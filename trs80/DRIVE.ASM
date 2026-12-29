@@ -512,7 +512,7 @@ frame:  call cls
         ld hl,t_disk
         ld de,t_dkeys
 frame2: push de
-        ld de,video+11
+        ld de,video+18
         call put0
         ld a,(view)
         or a
@@ -3144,7 +3144,9 @@ n_self: defb "DRIVE/CMD",ENTER
 n_boot: defb "BOOT/SYS:0",ENTER
 n_dir:  defb "DIR/SYS:"
 n_dirdrv: defb "0",ENTER
-t_title: defb "TRSDRIVE",0
+t_title: defb "TRSDRIVE "
+        include "version.inc"    ; "0.17.0", from trsdrive.py by way of build.py
+        defb 0
 t_cloud: defb "GOOGLE DRIVE",0
 t_disk: defb "DISK IN DRIVE ",0
 t_page: defb "PAGE ",0

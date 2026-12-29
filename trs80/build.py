@@ -4,13 +4,18 @@ Needs z80asm (on Debian and Ubuntu: apt install z80asm). With --check it only te
 import os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import trsdrive
+
 START = 0x5200
 
 
 def build():
     with tempfile.TemporaryDirectory() as folder:
         binary = os.path.join(folder, "drive.bin")
-        subprocess.run(["z80asm", "-o", binary, os.path.join(HERE, "DRIVE.ASM")], check=True)
+        with open(os.path.join(folder, "version.inc"), "w") as file: # for the title of the screen
+            file.write(f'        defb "{trsdrive.VERSION}"\n')
+        subprocess.run(["z80asm", "-I", folder, "-o", binary, os.path.join(HERE, "DRIVE.ASM")], check=True)
         with open(binary, "rb") as file:
             code = file.read()
     # Parts of up to 256 bytes: 1, the length with the address in it, the address. Then 2 and where to start

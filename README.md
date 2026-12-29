@@ -155,6 +155,7 @@ GitHub makes `TRSDrive-Setup.exe` for each change, on Windows, and also installs
 under Actions, in the newest run. To make it yourself: `powershell -ExecutionPolicy Bypass -File windows\build.ps1`
 
 `python trs80/build.py` makes `DRIVE.CMD` of `DRIVE.ASM`. It needs `z80asm`, and both files are kept here.
+Its title shows `VERSION` of `trsdrive.py`, so run it after changing that too.
 
 | Test | What it tests |
 |---|---|
