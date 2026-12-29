@@ -2776,14 +2776,14 @@ gk1:    call kbd
         jr nz,gk3
         ld bc,60
         call pause
-        call isnd3              ; NEWDOS/80 for the Model III keeps BREAK for itself
+        call isnewdos           ; NEWDOS/80 keeps BREAK for itself
         jr nz,gk1a
         ld a,(keys)
         and 04h
         jr nz,gkbreak
         ld (broke),a
         jr gk1a
-gkbreak: call isnd3
+gkbreak: call isnewdos
         ld a,BREAK
         jr nz,gk3
         ld hl,broke             ; just once until it's up again
@@ -2910,7 +2910,7 @@ isabs2: pop bc
 isnd3:  ld a,(model3)
         dec a
         ret nz
-        ld a,(ndver)
+isnewdos: ld a,(ndver)          ; and this is Z on that for the Model I too
         cp 82h
         ret
 arrows: defb UP,08h,DOWN,10h,LEFT,20h,RIGHT,40h
@@ -3239,7 +3239,7 @@ held:   defb 0
 absent: defb 0                  ; a bit for each drive that nofdc found, 0 for none
 nodrive: defb "0.",0
 nameend: defw 0
-broke:  defb 0                  ; 1 while BREAK is down, for isnd3
+broke:  defb 0                  ; 1 while BREAK is down, for isnewdos
 lastkey: defb 0
 repeat: defw 0
 endprog:

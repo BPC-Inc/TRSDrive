@@ -12,6 +12,7 @@ Model III that starts one of these from a floppy disk, JV3 or DMK, or with FREHD
 FREHD.ROM is another one than for the Model I, and ROM has to start it, as model3-frehd.bin of TRS-IO does. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
+That isn't the same as the real one, though: BREAK works differently under NEWDOS/80. TRS-IO has level2.bin.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
 marks, programs, getgroup, getmarks, wait, gone. Pictures of the screen go to tests/out.
 Linux only. See machine.py for what it needs.
