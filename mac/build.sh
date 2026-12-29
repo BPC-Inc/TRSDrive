@@ -1,4 +1,5 @@
 #!/bin/bash
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 # Makes dist/TRSDrive.dmg on a Mac. Needs Python 3.8 or later from python.org: bash mac/build.sh
 # With that Python, which is for both kinds of processor, the program is too. PYTHON can name another one.
 set -euo pipefail

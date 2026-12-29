@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Runs DRIVE in the emulator and checks what it does, on the screen and on the disks:
 
   python tests/drive.py MODEL EMULATOR ROM LDOS-DISK [PART...]

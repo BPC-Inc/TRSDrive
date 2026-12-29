@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Makes dist/TRSDrive-Python.zip, for a PC with Python: unzip it and double-click TRSDrive.pyw. On a Mac, type
 python3 TRSDrive.pyw"""
 import os

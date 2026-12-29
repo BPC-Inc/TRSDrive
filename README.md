@@ -1,5 +1,7 @@
 # TRSDrive
 
+By Steve Brown of 80retro.com with a solid assist from Claude.
+
 Google Drive for a TRS-80 Model I or III with [TRS-IO](https://github.com/apuder/TRS-IO): fetch files
 from it and send files to it, without taking out the SD card.
 

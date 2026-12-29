@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Tests trsdrive.py the way GET.BAS and PUT.BAS use it: python tests/test_trsdrive.py"""
 import os, random, shutil, socket, subprocess, sys, tempfile, threading, time
 

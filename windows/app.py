@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """TRSDrive with a window, for Windows and macOS. The work itself is in trsdrive.py, which also runs without this.
 
   python windows/app.py            with a window

@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Tests the window of TRSDrive by pressing its buttons: python tests/test_app.py
 Needs a screen. With a file name, leaves a picture of the window there, which takes pillow."""
 import os, socket, sys, tempfile, time

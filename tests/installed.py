@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Installs TRSDrive-Setup.exe without asking anything, uses it, installs it again over the running one, and
 removes it: python tests/installed.py dist/TRSDrive-Setup.exe PICTURE.png
 Only for a Windows computer to try things on, as an administrator."""

@@ -1,3 +1,4 @@
+; By Steve Brown of 80retro.com with a solid assist from Claude.
 ; Makes TRSDrive-Setup.exe with Inno Setup 6. build.ps1 runs it.
 #ifndef Version
   #error Run build.ps1

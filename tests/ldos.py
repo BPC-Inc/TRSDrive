@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Runs GET.BAS and PUT.BAS under LDOS 5.3.1 in the emulator: fetches a file, sends it back and
 compares. Takes about a minute and leaves pictures of the screen in tests/out.
 

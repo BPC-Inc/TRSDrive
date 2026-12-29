@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """The icon of TRSDrive: a screen with an arrow down and one up. As a program, makes TRSDrive.ico.
 That file is kept here, so only a change needs this, and pillow: python windows/icon.py windows/TRSDrive.ico
 Or, for a Mac: python windows/icon.py mac/TRSDrive.icns"""

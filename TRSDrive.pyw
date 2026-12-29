@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Starts TRSDrive with its window: double-click this on Windows, or type python3 TRSDrive.pyw on a Mac.
 It only needs Python from python.org."""
 import os
