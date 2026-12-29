@@ -3145,7 +3145,7 @@ n_boot: defb "BOOT/SYS:0",ENTER
 n_dir:  defb "DIR/SYS:"
 n_dirdrv: defb "0",ENTER
 t_title: defb "TRSDRIVE "
-        include "version.inc"    ; "0.17.0", from trsdrive.py by way of build.py
+        include "version.inc"    ; "0.17.1", from trsdrive.py by way of build.py
         defb 0
 t_cloud: defb "GOOGLE DRIVE",0
 t_disk: defb "DISK IN DRIVE ",0
