@@ -100,8 +100,9 @@ class Machine:
             self.lines.put(line)
 
     def until(self, text, seconds=20):
+        """Waits for a text. Capitals don't matter, as a Model I shows only those with some ROMs."""
         end = time.monotonic() + seconds
-        while text not in re.sub("\n+", "\n", screen := self.screen()):
+        while text.upper() not in re.sub("\n+", "\n", screen := self.screen()).upper():
             if time.monotonic() > end:
                 self.picture("failed.png")
                 raise AssertionError(f"no {text!r} on the screen, but:\n{screen}")
