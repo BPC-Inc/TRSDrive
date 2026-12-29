@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Installs TRSDrive.dmg the way a person does, uses it, lets the Mac start it, and stops it:
   python3 tests/mac.py dist/TRSDrive.dmg PICTURE.png
 Only for a Mac to try things on, with nothing on port 8089. It makes a folder where Google Drive would have it."""

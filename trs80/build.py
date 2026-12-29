@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Makes DRIVE.CMD of DRIVE.ASM: python trs80/build.py
 Needs z80asm (on Debian and Ubuntu: apt install z80asm). With --check it only tells whether DRIVE.CMD is up to date.
 """

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """TRSDrive: a folder of this computer, such as one in Google Drive, for a TRS-80 with TRS-IO.
 
   python trsdrive.py setup FOLDER    choose the folder (once)

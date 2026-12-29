@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """What TRSDrive needs from Windows or macOS: one copy at a time, starting along, and the kind of network.
 On Linux some of these do nothing. There it's only for trying the window."""
 import glob

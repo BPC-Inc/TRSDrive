@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """The icon next to the clock. It only uses what comes with Python, as Smart App Control of Windows may not
 allow the files of other packages, which nobody signed. Only for Windows."""
 import ctypes

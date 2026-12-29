@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 # Makes dist\TRSDrive-Setup.exe. Needs Python 3.8 or later and Inno Setup 6.
 #   powershell -ExecutionPolicy Bypass -File windows\build.ps1
 $ErrorActionPreference = "Stop"

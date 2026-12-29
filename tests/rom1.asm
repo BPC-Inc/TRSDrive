@@ -1,3 +1,4 @@
+; By Steve Brown of 80retro.com with a solid assist from Claude.
 ; What a Model I has in its ROM and a Model III doesn't: starting from a disk, the keyboard and the
 ; screen. rom1.py puts this over a Model III ROM to test programs with the Model I version of LDOS.
 ; It's written for that and isn't Radio Shack's code, so it can differ from a real Model I in details.

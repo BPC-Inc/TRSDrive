@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Reads and changes disks for the emulator: LDOS 5 disks of the kinds that MISOSYS's disks have, JV1 and JV3, and
 disks of NEWDOS/80 and DOSPLUS: the hard disks for FreHD, and floppy disks for the Model III, JV3 and DMK."""
 import os

@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Makes a ROM to run the Model I version of LDOS in the emulator, for who has no Model I ROM:
 
   python tests/rom1.py ld4-631.iii model1.rom

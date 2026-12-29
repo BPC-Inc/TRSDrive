@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """A TRS-80 with its DOS in the emulator, for the tests: types on it, reads its screen and gives its disks.
 Linux only. Needs Xvfb, xdotool, ImageMagick, and z80asm for a Model I without its own ROM."""
 import os, queue, re, shutil, subprocess, sys, threading, time

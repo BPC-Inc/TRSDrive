@@ -1,5 +1,6 @@
 ; TRSDRIVE: gets files from the PC and sends files to it, on LDOS 5, NEWDOS/80 2 and DOSPLUS 3.5
 ; for the Model I and III.
+; By Steve Brown of 80retro.com with a solid assist from Claude.
 ; build.py makes DRIVE.CMD of this, with z80asm. trsdrive.py tells how the two talk.
 ;
 ;   DRIVE                      the list of files, full screen

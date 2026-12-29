@@ -1,3 +1,4 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
 """Runs TRSDrive from TRSDrive-Python.zip, the way a double click does, and checks that Windows has a valid
 signature for every file it loads, as Smart App Control wants: python tests/zipped.py dist/TRSDrive-Python.zip
 Only for a Windows computer with nothing else on port 8089. Needs only Python."""
