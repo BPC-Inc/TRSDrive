@@ -1,6 +1,23 @@
 """Reads and changes disks for the emulator: LDOS 5 disks of the kinds that MISOSYS's disks have, JV1 and JV3, and
-the hard disks for FreHD with NEWDOS/80 and DOSPLUS."""
+disks of NEWDOS/80 and DOSPLUS: the hard disks for FreHD, and floppy disks for the Model III, JV3 and DMK."""
 import os
+
+
+def jv3(data):
+    """A DMK disk with one side and double density, as JV3."""
+    size, places, sectors = int.from_bytes(data[2:4], "little"), b"", b""
+    for start in range(16, 16 + data[1] * size, size):
+        track = data[start:start + size]
+        for n in range(0, 128, 2):
+            at = int.from_bytes(track[n:n + 2], "little") & 0x3FFF
+            if not at:
+                break
+            number, side, sector, length = track[at + 1:at + 5]
+            assert (side, length) == (0, 1), "only one side, and sectors of 256 bytes"
+            at = next(at for at in range(at + 7, at + 60) if track[at - 1] == 0xA1 and track[at] in (0xF8, 0xFB))
+            places += bytes([number, sector, 0x80 | (track[at] == 0xF8) << 5])
+            sectors += track[at + 1:at + 257]
+    return bytearray(places.ljust(0x2200, b"\xff") + sectors)
 
 
 class Disk:
@@ -8,6 +25,8 @@ class Disk:
         self.path = path
         with open(path, "rb") as file:
             self.data = bytearray(file.read())
+        if path.endswith(".dmk"):
+            self.data = jv3(self.data)
         self.places = {}
         if len(self.data) % 2560 == 0 and self.data[0] == 0 and self.data[1] == 0xFE: # JV1
             for n in range(len(self.data) // 256):
@@ -151,6 +170,30 @@ class Disk:
                 self.set(self.directory, sector, there)
                 return self.index((sector, at), value or 1)
         raise AssertionError("the directory is full")
+
+
+class NewdosFloppy(Disk):
+    """NEWDOS/80 for the Model III. It counts in lumps of 10 sectors, which are the tracks here."""
+    def __init__(self, path):
+        super().__init__(path)
+        self.sectors, self.granule = 10, 5
+        self.directory = super().get(0, 0)[2]
+        self.last, self.flags = self.get(self.directory, 3)[20], 0x20
+
+    def place(self, lump, sector):
+        return self.places[divmod(lump * 10 + sector, 18)]
+
+    def get(self, lump, sector):
+        at = self.place(lump, sector)
+        return self.data[at:at + 256]
+
+    def set(self, lump, sector, data):
+        at = self.place(lump, sector)
+        self.data[at:at + 256] = data
+
+    def free(self):
+        table = self.get(self.directory, 0)
+        return [lump * 2 + bit for lump in range(72) for bit in range(2) if not table[lump] >> bit & 1]
 
 
 class HardDisk(Disk):

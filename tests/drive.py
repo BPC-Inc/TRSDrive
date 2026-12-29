@@ -3,18 +3,22 @@
   python tests/drive.py MODEL EMULATOR ROM LDOS-DISK [PART...]
   python tests/drive.py newdos EMULATOR ROM NEWDOS25 FREHD.ROM [PART...]
   python tests/drive.py dosplus EMULATOR ROM DOSPLS35 FREHD.ROM [PART...]
+  python tests/drive.py newdos3 EMULATOR ROM NEWDOS-DISK [PART...]
+  python tests/drive.py dosplus3 EMULATOR ROM DOSPLUS-DISK [PART...]
 
-The first is for LDOS 5.3.1, and MODEL is 1 or 3. The others are for a Model I that starts from FreHD with NEWDOS/80 2.5
-or DOSPLUS 3.5: the files are from the SD card for it, https://trs-80.com.au/trs80/downloads.htm. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
+The first is for LDOS 5.3.1, and MODEL is 1 or 3. The next two are for a Model I that starts from FreHD with NEWDOS/80 2.5
+or DOSPLUS 3.5: the files are from the SD card for it, https://trs-80.com.au/trs80/downloads.htm. The last two are for a
+Model III that starts one of these from a floppy disk, JV3 or DMK. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
 marks, programs, getgroup, getmarks, wait, gone. Pictures of the screen go to tests/out.
 Linux only. See machine.py for what it needs.
 """
-import os, random, re, shutil, socket, sys, threading, time
+import copy, os, random, re, shutil, socket, sys, threading, time
 
-from machine import HERE, Disk, HardDisk, Machine, freehd
+from machine import HERE, Machine, freehd
+from disk import Disk, HardDisk, NewdosFloppy
 os.environ["TRSDRIVE_CONFIG"] = os.devnull
 import trsdrive
 
@@ -25,7 +29,8 @@ LDOS_ONLY = ("TED/CMD", "BACKUP/CMD", "FORMAT/CMD", "PATCH/CMD", "DATECONV/CMD")
 
 class Test:
     def __init__(self, part, number, model, emulator, rom, disk, frehd=None):
-        self.dos = model if frehd else "ldos"
+        self.dos = "ldos" if model in (1, 3) else model.rstrip("3")
+        self.floppy = NewdosFloppy if model == "newdos3" else Disk
         self.out = os.path.join(HERE, "out", f"drive{model}-{part}")
         shutil.rmtree(self.out, ignore_errors=True)
         self.folder = os.path.join(self.out, "folder")
@@ -34,24 +39,26 @@ class Test:
         trsdrive.log = self.log.append
         self.serve()
         self.address = f"127.0.0.1:{self.port}"
-        self.disk, self.model = disk, 1 if frehd else model
+        self.disk, self.model = disk, 1 if frehd else 3 if model not in (1, 3) else model
         if frehd:
             disks = freehd(self.out, disk, frehd)
             system, data = self.after()
-            if part != "programs":
-                for name in system.names(): # DOSPLUS starts with some, and TRAP/CMD is protected
-                    if not name.endswith(("/SYS", "/CFG")) and name not in ("M1DPBOOT/CMD", "TRAP/CMD"):
-                        system.kill(name)
         else:
             disks = self.disks = [os.path.join(self.out, name) for name in ("0.dsk", "1.dsk")]
-            system, data = Disk(disk), Disk(disk)
+            system, data = self.floppy(disk), self.floppy(disk)
+        if self.dos == "ldos":
             for name in LDOS_ONLY:
                 system.kill(name)
+        elif part != "programs":
+            for name in system.names(): # DOSPLUS starts with some, and TRAP/CMD is protected
+                if not name.endswith(("/SYS", "/CFG", "/OVL")) and name not in ("M1DPBOOT/CMD", "TRAP/CMD"):
+                    system.kill(name)
         with open(os.path.join(HERE, "..", "trs80", "DRIVE.CMD"), "rb") as file:
             self.program = file.read()
         if part != "screen":
             self.program = trsdrive.drive(self.program, self.address)
         system.write("DRIVE/CMD", self.program)
+        self.before = copy.deepcopy(system)
         data.clear()
         self.prepare(system, data)
         if frehd:
@@ -60,7 +67,7 @@ class Test:
         else:
             system.save(self.disks[0])
             data.save(self.disks[1])
-        screen = 100 + 20 * {1: 0, 3: 1, "newdos": 2, "dosplus": 3}[model] + number
+        screen = 100 + 20 * {1: 0, 3: 1, "newdos": 2, "dosplus": 3, "newdos3": 4, "dosplus3": 5}[model] + number
         self.machine = m = Machine(self.model, emulator, rom, disks, self.out, screen)
         m.ready = READY[self.dos]
         self.type, self.until, self.key = m.type, m.until, m.key
@@ -68,8 +75,9 @@ class Test:
             if frehd:
                 m.freehd()
             else:
-                self.until("Time ?")
-                self.type("\n")
+                if self.dos == "ldos":
+                    self.until("Time ?")
+                    self.type("\n")
             self.until("READY")
             getattr(self, part)()
         except BaseException:
@@ -81,8 +89,8 @@ class Test:
 
     def after(self):
         """Both disks as they are now."""
-        if self.dos == "ldos":
-            return Disk(self.disks[0]), Disk(self.disks[1])
+        if not os.path.exists(os.path.join(self.out, "hard4-0")):
+            return self.floppy(self.disks[0]), self.floppy(self.disks[1])
         return tuple(HardDisk(os.path.join(self.out, "hard4-0"), drive) for drive in (0, 1))
 
     def serve(self, port=0):
@@ -113,7 +121,7 @@ class Test:
         self.type(line + "\n")
         self.until(expect, seconds)
         end = time.monotonic() + 20
-        while not self.machine.screen().rstrip("_ \n").endswith("READY"):
+        while not self.machine.screen().rstrip("_# \n").endswith("READY"):
             assert time.monotonic() < end, "it doesn't stop"
             time.sleep(.2)
 
@@ -274,19 +282,21 @@ class Typos(Test):
         data.write("EMPTY/TXT", b"")
 
     def typos(self):
-        absent = {"ldos": "File not in directory", "newdos": "FILE NOT IN DIRECTORY", "dosplus": "Gat read error"}[self.dos]
+        absent = {"ldos": "File not in directory", "newdos": "FILE NOT IN DIRECTORY", "dosplus": "File not in directory"}[self.dos]
+        # Without a drive some look on drives that have no disk
+        anywhere = {("newdos", 3): "DIRECTORY READ ERROR", ("dosplus", 1): "Gat read error"}.get((self.dos, self.model), absent)
         self.command("drive get nothere/bas", "NOTHERE/BAS ISN'T THERE ANY MORE.")
         self.command("drive get", "DRIVE GET NAME/EXT")
         self.command("drive frob x", "DRIVE GET NAME/EXT")
-        self.command("drive put nothere/bas", "NOTHERE/BAS " + absent)
+        self.command("drive put nothere/bas", "NOTHERE/BAS " + anywhere)
         self.command("drive put empty/txt:1", "EMPTY/TXT:1 IS EMPTY.")
         self.command("drive put */bas", "ADD THE DRIVE, SUCH AS */BAS:1.")
         self.command("drive put */bas:1", "THERE ARE NO FILES LIKE THAT.")
         self.command("drive put a*b:1", "THAT ISN'T A NAME FOR A FILE.")
         self.command("drive put :9", "THAT ISN'T A NAME FOR A FILE.")
-        self.command("drive put nothere/bas:1", "NOTHERE/BAS:1 " + ("Gat" in absent and "File not in directory" or absent))
+        self.command("drive put nothere/bas:1", "NOTHERE/BAS:1 " + absent)
         self.command("drive put :7", "THERE'S NO DISK IN DRIVE 7.")
-        self.command("drive get a/bin 1bad", {"ldos": "llegal file name", "newdos": "BAD FILESPEC", "dosplus": "SAVED 1BAD:0"}[self.dos])
+        self.command("drive get a/bin 1bad", {"ldos": "llegal file name", "newdos": "BAD FILESPEC", "dosplus": "SAVED 1BAD"}[self.dos])
 
 
 class Replace(Test):
@@ -455,7 +465,7 @@ class Programs(Test):
         for name in names:
             assert self.on_pc(name.replace("/", ".")) == system.read(name), name
         assert data.read("COPY/CMD") == system.read("BASIC/CMD")
-        before = {name: bytes(entry[:22]) for _, name, entry in (Disk(self.disk) if self.dos == "ldos" else HardDisk(self.disk, 0)).entries()}
+        before = {name: bytes(entry[:22]) for _, name, entry in self.before.entries()}
         for _, name, entry in system.entries():
             assert name == "DRIVE/CMD" or before[name][16:22] == bytes(entry[16:22]), name # still protected
 
@@ -712,15 +722,15 @@ class Gone(Test):
 PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "typos": Typos, "replace": Replace, "group": Group, "marks": Marks, "programs": Programs, "getgroup": GetGroup, "getmarks": GetMarks, "wait": Wait, "gone": Gone}
 
 if __name__ == "__main__":
-    dos = sys.argv[1:2] and sys.argv[1] in ("newdos", "dosplus")
-    count = 6 if dos else 5
+    dos = sys.argv[1:2] and sys.argv[1] in ("newdos", "dosplus", "newdos3", "dosplus3")
+    count = 6 if dos and not sys.argv[1].endswith("3") else 5
     if len(sys.argv) < count or not dos and sys.argv[1] not in ("1", "3"):
         sys.exit(__doc__)
     model, paths = sys.argv[1] if dos else int(sys.argv[1]), [os.path.abspath(path) for path in sys.argv[2:count]]
     parts = sys.argv[count:] or [part for part in PARTS if not dos or part != "driver"] # that one is about LDOS
     if len(parts) == 1:
         PARTS[parts[0]](parts[0], list(PARTS).index(parts[0]), model, *paths)
-        print(f"PASS: {READY[model].removesuffix(' READY') if dos else 'Model ' + 'I' * model}, {parts[0]}")
+        print(f"PASS: {model if dos else 'Model ' + 'I' * model}, {parts[0]}")
     else:
         import subprocess
         running = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:count], part]) for part in parts]
