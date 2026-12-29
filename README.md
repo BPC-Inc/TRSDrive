@@ -69,10 +69,13 @@ It works with:
 | | Model I | Model III |
 |---|---|---|
 | LDOS 5.3.1 | yes | yes |
-| NEWDOS/80 2.5, as on the hard disks for FreHD | yes | no |
-| DOSPLUS 3.5, as on the hard disks for FreHD | yes | no |
+| NEWDOS/80 2.5 | yes, as on the hard disks for FreHD | yes, from those too, or from a floppy disk |
+| DOSPLUS 3.5 | yes, as on the hard disks for FreHD | yes, from a floppy disk |
 
-Each of those hard disks needs its own copy of `DRIVE/CMD`. If FreHD's `IMPORT2` is on it, put `DRIVE.CMD` on the SD card and
+LDOS and NEWDOS/80 also work on the Model III that's part of TRS-IO++. DOSPLUS on a Model III has only been tried in the
+emulator, and only from a floppy disk.
+
+Each system disk needs its own copy of `DRIVE/CMD`. If it's one for FreHD with `IMPORT2` on it, put `DRIVE.CMD` on the SD card and
 type `IMPORT2 DRIVE.CMD DRIVE/CMD:0`.
 
 `DRIVE` shows the files in Google Drive on the whole screen, the newest first.
@@ -160,5 +163,5 @@ under Actions, in the newest run. To make it yourself: `powershell -ExecutionPol
 | `python tests/zipped.py` | the app with only Python, and whether everything it loads is signed |
 | `python tests/installed.py` | the installer, on a Windows computer to try things on |
 | `python tests/mac.py` | the Mac program, on a Mac to try things on |
-| `python tests/drive.py` | `DRIVE` under LDOS for the Model I or III, and under NEWDOS/80 and DOSPLUS for the Model I, in the same emulator. It tells what it needs |
+| `python tests/drive.py` | `DRIVE` under LDOS, NEWDOS/80 and DOSPLUS for the Model I and III, in the same emulator. It tells what it needs |
 | `python tests/ldos.py` | the BASIC programs under LDOS in [TRS-IO-Emulator](https://github.com/BPC-Inc/TRS-IO-Emulator), with or without the app. It tells what it needs |

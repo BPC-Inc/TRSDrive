@@ -16,10 +16,13 @@ KEYS = {"?": "question", "\n": "Return", "/": "slash", ":": "colon", ".": "perio
 LOADER = bytes.fromhex("00FE00 3E01D3C5DBC4FEFEC2750001C400210050EDB2C30050")
 
 
-def freehd(out, disk, rom):
-    """Makes what's needed to start from that hard disk: a copy, and a floppy disk with just LOADER."""
+def freehd(out, disk, rom, model):
+    """Makes what's needed to start from that hard disk: a copy, and for a Model I a floppy disk with
+    just LOADER. A Model III does without."""
     shutil.copy(rom, os.path.join(out, "FREHD.ROM"))
     shutil.copyfile(disk, os.path.join(out, "hard4-0"))
+    if model == 3:
+        return []
     with open(os.path.join(out, "boot.dsk"), "wb") as file:
         file.write(LOADER.ljust(35 * 2560, b"\0"))
     return [os.path.join(out, "boot.dsk")]
@@ -49,7 +52,7 @@ class Machine:
 
     def freehd(self):
         """Starts the hard disk that's in out as hard4-0, from the menu of frehd.rom."""
-        self.until("==>  hard4-0")
+        self.until(" hard4-0")
         time.sleep(.5)
         self.key("Return")
 
