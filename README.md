@@ -69,10 +69,10 @@ It works with:
 | | Model I | Model III |
 |---|---|---|
 | LDOS 5.3.1 | yes | yes |
-| NEWDOS/80 2.5 | yes, as on the hard disks for FreHD | yes, from a floppy disk |
+| NEWDOS/80 2.5 | yes, as on the hard disks for FreHD | yes, from those too, or from a floppy disk |
 | DOSPLUS 3.5 | yes, as on the hard disks for FreHD | yes, from a floppy disk |
 
-The Model III has only been tried in the emulator, and not with a hard disk of NEWDOS/80 or DOSPLUS.
+On the Model III, NEWDOS/80 and DOSPLUS have only been tried in the emulator, and DOSPLUS not with a hard disk.
 
 Each system disk needs its own copy of `DRIVE/CMD`. If it's one for FreHD with `IMPORT2` on it, put `DRIVE.CMD` on the SD card and
 type `IMPORT2 DRIVE.CMD DRIVE/CMD:0`.

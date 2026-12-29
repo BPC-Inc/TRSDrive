@@ -122,6 +122,7 @@ known:  and 0f0h
         cp 32
         jp c,quitwith
         ld (room),hl
+        call nofdc
         ld a,0fh                ; no cursor
         call dsp
 
@@ -891,6 +892,9 @@ fill4:  push bc
 ; Does what dodir does, for NEWDOS/80 and DOSPLUS: their directory looks the same, but they have no
 ; routine that gives it. NZ if it can't, and then A is the error, or FFH if there's no disk
 readdir:
+        ld a,(drive)
+        call isabsent
+        jr c,readd1
         ld a,(drive)
         ld (n_dirdrv),a
         ld hl,n_dir             ; NEWDOS/80 opens it like any file
@@ -2154,7 +2158,66 @@ sayn1:  ld a,(hl)
         jr sayn1
 
 ; Puts lname in the FCB
-parse:  ld a,(lname)
+parse:  ld a,(absent)
+        or a
+        jr z,parse0
+        ld hl,lname             ; so keep NEWDOS/80 away from some drives
+pars1:  ld a,(hl)
+        cp ':'
+        jr z,pars2
+        or a
+        jr z,pars3
+        inc hl
+        jr pars1
+pars2:  inc hl
+        ld a,(hl)
+        call isabsent
+        jr nc,parse0
+        ld de,nodrive
+        ld (de),a
+        ld hl,t_nodisk
+        jp fail2
+; Without a drive it would look on all, and that never ends. So this looks on the others, and takes drive 0
+; if the file isn't there
+pars3:  ld (nameend),hl
+        ld c,'0'
+pars4:  ld a,c
+        call isabsent
+        jr c,pars5
+        call parson
+        jr c,pars6
+        push bc
+        ld hl,secbuf
+        ld b,0
+        call open
+        push af
+        ld de,fcb
+        call z,close
+        pop af
+        pop bc
+        jr z,pars6
+        and 3fh
+        cp 25                   ; there, but protected
+        jr z,pars6
+pars5:  inc c
+        ld a,c
+        cp '8'
+        jr nz,pars4
+        ld c,'0'
+pars6:  call parson
+        push af
+        ld hl,(nameend)
+        ld (hl),0
+        pop af
+        ret
+parson: ld de,(nameend)         ; as parse0, on drive C
+        ld a,c
+        call ondrive1
+        push bc
+        call parse0
+        pop bc
+        ret
+parse0: ld a,(lname)
         cp '*'                  ; that's a device
         jr z,parse1
         ld hl,lname
@@ -2775,6 +2838,74 @@ gk5:    pop bc
         pop de
         pop hl
         ret
+; NEWDOS/80 for the Model III can wait forever for a floppy drive if the computer has no controller for
+; those, as with FreHD in a Model III without them. The Model III in TRS-IO++ has none either. It gives other
+; answers, that NEWDOS/80 can handle, but there's no use in trying. So then this finds out which
+; drives are meant to be floppy drives, from the table in the third sector of drive 0
+nofdc:  call isnd3
+        ret nz
+        in a,(0f0h)
+        inc a
+        jr z,nofdc2
+        in a,(0f1h)             ; does the controller remember a track?
+        ld b,a
+        ld a,55h
+        out (0f1h),a
+        ld c,0
+nofdc1: dec c
+        jr nz,nofdc1
+        in a,(0f1h)
+        ld c,a
+        ld a,b
+        out (0f1h),a
+        ld a,c
+        cp 55h
+        ret z
+nofdc2: ld hl,n_boot
+        ld de,fcb
+        call fspec
+        ld hl,secbuf
+        ld b,0
+        call open
+        ret nz
+        call readsec
+        call z,readsec
+        call z,readsec
+        ret nz
+        ld hl,secbuf+2          ; 16 bytes for each drive
+        ld de,16
+        ld b,8
+nofdc3: ld a,(hl)
+        and 10h                 ; a hard disk
+        sub 1                   ; carry if it isn't
+        rr c
+        add hl,de
+        djnz nofdc3
+        ld a,c
+        ld (absent),a
+        ret
+
+; Carry if drive A, such as '1', is one of those. Keeps all but the flags
+isabsent: push bc
+        push af
+        sub '0'
+        cp 8
+        jr nc,isabs2            ; no carry
+        ld b,a
+        inc b
+        ld a,(absent)
+isabs1: rrca
+        djnz isabs1
+        pop bc
+        ld a,b
+        pop bc
+        ret
+isabs2: pop bc
+        ld a,b
+        pop bc
+        or a
+        ret
+
 ; Z on NEWDOS/80 for the Model III
 isnd3:  ld a,(model3)
         dec a
@@ -3010,6 +3141,7 @@ w_send: defb "SEND",0
 w_wait: defb "WAIT",0
 r_wait: defb "@W",0
 n_self: defb "DRIVE/CMD",ENTER
+n_boot: defb "BOOT/SYS:0",ENTER
 n_dir:  defb "DIR/SYS:"
 n_dirdrv: defb "0",ENTER
 t_title: defb "TRSDRIVE",0
@@ -3104,6 +3236,9 @@ always: defb 0                  ; 1 to replace all that are there
 made:   defb 0                  ; 1 if there's a new file on the disk
 socket: defb 0ffh
 held:   defb 0
+absent: defb 0                  ; a bit for each drive that nofdc found, 0 for none
+nodrive: defb "0.",0
+nameend: defw 0
 broke:  defb 0                  ; 1 while BREAK is down, for isnd3
 lastkey: defb 0
 repeat: defw 0

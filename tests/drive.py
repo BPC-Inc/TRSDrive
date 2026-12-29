@@ -3,12 +3,13 @@
   python tests/drive.py MODEL EMULATOR ROM LDOS-DISK [PART...]
   python tests/drive.py newdos EMULATOR ROM NEWDOS25 FREHD.ROM [PART...]
   python tests/drive.py dosplus EMULATOR ROM DOSPLS35 FREHD.ROM [PART...]
-  python tests/drive.py newdos3 EMULATOR ROM NEWDOS-DISK [PART...]
-  python tests/drive.py dosplus3 EMULATOR ROM DOSPLUS-DISK [PART...]
+  python tests/drive.py newdos3 EMULATOR ROM NEWDOS-DISK [FREHD.ROM] [PART...]
+  python tests/drive.py dosplus3 EMULATOR ROM DOSPLUS-DISK [FREHD.ROM] [PART...]
 
 The first is for LDOS 5.3.1, and MODEL is 1 or 3. The next two are for a Model I that starts from FreHD with NEWDOS/80 2.5
 or DOSPLUS 3.5: the files are from the SD card for it, https://trs-80.com.au/trs80/downloads.htm. The last two are for a
-Model III that starts one of these from a floppy disk, JV3 or DMK. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
+Model III that starts one of these from a floppy disk, JV3 or DMK, or with FREHD.ROM from its hard disk for FreHD. That
+FREHD.ROM is another one than for the Model I, and ROM has to start it, as model3-frehd.bin of TRS-IO does. EMULATOR is sdltrs from TRS-IO-Emulator. LDOS-DISK is ld1-531.dsk or ld3-531.dsk from
 https://www.tim-mann.org/misosys.html, and it works on a copy. ROM is one of that model. For a Model I it
 can also be ld4-631.iii from the same place: rom1.py makes something of it that does the job.
 The parts run at the same time, or name some: screen, driver, small, large, typos, replace, group,
@@ -30,6 +31,7 @@ LDOS_ONLY = ("TED/CMD", "BACKUP/CMD", "FORMAT/CMD", "PATCH/CMD", "DATECONV/CMD")
 class Test:
     def __init__(self, part, number, model, emulator, rom, disk, frehd=None):
         self.dos = "ldos" if model in (1, 3) else model.rstrip("3")
+        self.frehd = frehd
         self.floppy = NewdosFloppy if model == "newdos3" else Disk
         self.out = os.path.join(HERE, "out", f"drive{model}-{part}")
         shutil.rmtree(self.out, ignore_errors=True)
@@ -39,9 +41,9 @@ class Test:
         trsdrive.log = self.log.append
         self.serve()
         self.address = f"127.0.0.1:{self.port}"
-        self.disk, self.model = disk, 1 if frehd else 3 if model not in (1, 3) else model
+        self.disk, self.model = disk, {"newdos": 1, "dosplus": 1, "newdos3": 3, "dosplus3": 3}.get(model, model)
         if frehd:
-            disks = freehd(self.out, disk, frehd)
+            disks = freehd(self.out, disk, frehd, self.model)
             system, data = self.after()
         else:
             disks = self.disks = [os.path.join(self.out, name) for name in ("0.dsk", "1.dsk")]
@@ -284,7 +286,11 @@ class Typos(Test):
     def typos(self):
         absent = {"ldos": "File not in directory", "newdos": "FILE NOT IN DIRECTORY", "dosplus": "File not in directory"}[self.dos]
         # Without a drive some look on drives that have no disk
-        anywhere = {("newdos", 3): "DIRECTORY READ ERROR", ("dosplus", 1): "Gat read error"}.get((self.dos, self.model), absent)
+        anywhere = absent
+        if self.dos == "newdos" and not self.frehd:
+            anywhere = "DIRECTORY READ ERROR"
+        elif self.dos == "dosplus" and self.frehd:
+            anywhere = "Gat read error"
         self.command("drive get nothere/bas", "NOTHERE/BAS ISN'T THERE ANY MORE.")
         self.command("drive get", "DRIVE GET NAME/EXT")
         self.command("drive frob x", "DRIVE GET NAME/EXT")
@@ -724,13 +730,15 @@ PARTS = {"screen": Screen, "driver": Driver, "small": Small, "large": Large, "ty
 if __name__ == "__main__":
     dos = sys.argv[1:2] and sys.argv[1] in ("newdos", "dosplus", "newdos3", "dosplus3")
     count = 6 if dos and not sys.argv[1].endswith("3") else 5
+    if dos and count == 5 and sys.argv[5:] and os.path.isfile(sys.argv[5]):
+        count = 6
     if len(sys.argv) < count or not dos and sys.argv[1] not in ("1", "3"):
         sys.exit(__doc__)
     model, paths = sys.argv[1] if dos else int(sys.argv[1]), [os.path.abspath(path) for path in sys.argv[2:count]]
     parts = sys.argv[count:] or [part for part in PARTS if not dos or part != "driver"] # that one is about LDOS
     if len(parts) == 1:
         PARTS[parts[0]](parts[0], list(PARTS).index(parts[0]), model, *paths)
-        print(f"PASS: {model if dos else 'Model ' + 'I' * model}, {parts[0]}")
+        print(f"PASS: {model + (' from FreHD' if model.endswith('3') and count == 6 else '') if dos else 'Model ' + 'I' * model}, {parts[0]}")
     else:
         import subprocess
         running = [subprocess.Popen([sys.executable, __file__, *sys.argv[1:count], part]) for part in parts]
