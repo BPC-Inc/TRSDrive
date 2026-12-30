@@ -64,5 +64,5 @@ jobs:
           Windows and macOS warn you the first time, as they don't know who made it. The readme tells what to do then.
           `DRIVE.CMD` for the TRS-80 is in the app: choose **Put DRIVE in the folder**.
           END
-          gh release create "v$VERSION" files/TRSDrive-Setup.exe files/TRSDrive.dmg files/TRSDrive-Python.zip \
+          gh release create "v$VERSION" files/dist/TRSDrive-Setup.exe files/dist/TRSDrive.dmg files/dist/TRSDrive-Python.zip \
               --draft="$DRAFT" --target "$GITHUB_SHA" --title "TRSDrive $VERSION" --notes-file notes.md --generate-notes
