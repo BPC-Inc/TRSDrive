@@ -171,4 +171,7 @@ published: the next merge tries again, or run **Release** under Actions by hand.
 | `python tests/installed.py` | the installer, on a Windows computer to try things on |
 | `python tests/mac.py` | the Mac program, on a Mac to try things on |
 | `python tests/drive.py` | `DRIVE` under LDOS, NEWDOS/80 and DOSPLUS for the Model I and III, in the same emulator. It tells what it needs |
-| `python tests/ldos.py` | the BASIC programs under LDOS in [TRS-IO-Emulator](https://github.com/BPC-Inc/TRS-IO-Emulator), with or without the app. It tells what it needs |
+| `python tests/ldos.py` | the BASIC programs under LDOS in TRS-IO-Emulator, a version of sdltrs with TRS-IO that isn't public, with or without the app. It tells what it needs |
+
+## License
+[MIT](https://opensource.org/license/mit): use, change and share it as you like, but keep the copyright notice. Copyright (c) 2026 Steve Brown.
