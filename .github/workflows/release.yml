@@ -1,0 +1,68 @@
+# By Steve Brown of 80retro.com with a solid assist from Claude.
+# Puts the installers on the Releases page when main has a VERSION in trsdrive.py that isn't there yet. They're built
+# and tried out first, and if anything fails, nothing is published. Run by hand on another branch, it only makes a draft
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c "import trsdrive; print(trsdrive.VERSION)")
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+          if grep -Fxq "v$version" <<< "$published"; then new=false; else new=true; fi
+          echo "Version $version, new: $new"
+          printf 'version=%s\nnew=%s\n' "$version" "$new" >> "$GITHUB_OUTPUT"
+  windows:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/windows.yml
+  mac:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/mac.yml
+  publish:
+    needs: [version, windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          merge-multiple: true
+          path: files
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          DRAFT: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          cat > notes.md <<'END'
+          | File | For |
+          |---|---|
+          | `TRSDrive-Setup.exe` | Windows 10 or 11, 64-bit |
+          | `TRSDrive.dmg` | a Mac, Apple silicon or Intel |
+          | `TRSDrive-Python.zip` | any of them with Python, if the others are blocked |
+
+          Windows and macOS warn you the first time, as they don't know who made it. The readme tells what to do then.
+          `DRIVE.CMD` for the TRS-80 is in the app: choose **Put DRIVE in the folder**.
+          END
+          gh release create "v$VERSION" files/TRSDrive-Setup.exe files/TRSDrive.dmg files/TRSDrive-Python.zip \
+              --draft="$DRAFT" --target "$GITHUB_SHA" --title "TRSDrive $VERSION" --notes-file notes.md --generate-notes
