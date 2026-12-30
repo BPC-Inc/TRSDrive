@@ -19,10 +19,10 @@ too, with or without Google Drive.
 
 ## Set it up on Windows
 1. Install [Google Drive for desktop](https://www.google.com/drive/download/) and sign in.
-2. Run `TRSDrive-Setup.exe` (Windows 10 or 11, 64-bit). Windows doesn't know who made it, so it may warn you:
+2. Download `TRSDrive-Setup.exe` from the [newest release](../../releases/latest) and run it (Windows 10 or 11, 64-bit). Windows doesn't know who made it, so it may warn you:
    choose **More info**, then **Run anyway**.
-   If Smart App Control blocks it, use [Python](https://www.python.org/downloads/) instead: unzip `TRSDrive-Python.zip`
-   to a folder where it can stay, and double-click `TRSDrive.pyw`. It's the same app. Everything it runs is signed.
+   If Smart App Control blocks it, use [Python](https://www.python.org/downloads/) instead: unzip `TRSDrive-Python.zip`,
+   from the same page, to a folder where it can stay, and double-click `TRSDrive.pyw`. It's the same app. Everything it runs is signed.
 3. In TRSDrive, choose **Use G:\My Drive\TRS80**, or another folder just for this.
 4. Choose **Put DRIVE in the folder**. `DRIVE.CMD` gets the address of your PC filled in. Give the PC a fixed
    address in your router, so that it stays right. TRSDrive tells you when it has changed.
@@ -41,7 +41,7 @@ Network & internet). The installer lets the TRS-80 through the firewall on priva
 Nobody has used this with a real Google Drive or a real TRS-80 yet, only on a test Mac without them.
 
 1. Install [Google Drive for desktop](https://www.google.com/drive/download/) and sign in.
-2. Open `TRSDrive.dmg`, drag TRSDrive to Applications, and open it there. It's for Apple silicon and Intel.
+2. Download `TRSDrive.dmg` from the [newest release](../../releases/latest), open it, drag TRSDrive to Applications, and open it there. It's for Apple silicon and Intel.
 3. macOS says that it can't check the program, as Apple wants a paid account for that. Close that message, open
    **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. That's only the
    first time for each version. The button is there for about an hour after you tried to open it.
@@ -57,7 +57,7 @@ If the TRS-80 can't reach the Mac, look in **System Settings > Network > Firewal
 allowed there, and **Block all incoming connections** has to be off.
 
 With [Python](https://www.python.org/downloads/macos/) from python.org it also runs without step 3: unzip
-`TRSDrive-Python.zip` and type `python3 TRSDrive.pyw` in that folder in Terminal.
+`TRSDrive-Python.zip` from the [newest release](../../releases/latest) and type `python3 TRSDrive.pyw` in that folder in Terminal.
 
 ## Set it up without the app
 1. Install [Python](https://www.python.org/downloads/) 3.8 or later.
@@ -158,6 +158,10 @@ under Actions, in the newest run. To make it yourself: `powershell -ExecutionPol
 
 `python trs80/build.py` makes `DRIVE.CMD` of `DRIVE.ASM`. It needs `z80asm`, and both files are kept here.
 Its title shows `VERSION` of `trsdrive.py`, so run it after changing that too.
+
+To publish a new version, change `VERSION` in `trsdrive.py`, run `python trs80/build.py` and merge that into `main`. GitHub
+then builds and tests everything again, and puts it on the [Releases page](../../releases). If a test fails, nothing is
+published: the next merge tries again, or run **Release** under Actions by hand.
 
 | Test | What it tests |
 |---|---|

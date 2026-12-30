@@ -4,10 +4,12 @@ on:
   push:
     paths: [trsdrive.py, TRSDrive.pyw, "trs80/**", "windows/**", "tests/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: windows-${{ github.ref }}
+  # The workflow is Release when that runs this one, which mustn't cancel the run for the push
+  group: windows-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
