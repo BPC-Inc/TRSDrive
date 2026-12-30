@@ -4,7 +4,7 @@
 name: Release
 on:
   push:
-    branches: [main, claude/project-thread-3hohu3]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
