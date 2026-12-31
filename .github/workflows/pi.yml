@@ -1,0 +1,30 @@
+# Sets TRSDrive up on a Linux computer with an ARM processor, like that of a Raspberry Pi, and uses it there
+name: Raspberry Pi
+on:
+  push:
+    paths: [trsdrive.py, "trs80/**", "pi/**", windows/zip.py, tests/pi.py, tests/test_sync.py, tests/test_trsdrive.py, ".github/workflows/pi.yml"]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: pi-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  setup:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test trsdrive.py
+        run: python3 tests/test_trsdrive.py
+      - name: Make the zip, set it up, use it
+        run: |
+          python3 windows/zip.py
+          python3 tests/pi.py dist/TRSDrive-Pi.zip
+      - name: Test the syncing
+        run: python3 tests/test_sync.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TRSDrive-Pi
+          path: dist/TRSDrive-Pi.zip

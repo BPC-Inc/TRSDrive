@@ -62,7 +62,7 @@ put("control panel.bas", b'10 PRINT "\xe2\x80\x9cHI\xe2\x80\x9d"\r\n20 END\n', 5
 put("Control Panel 2.bas", b"\xff\n\r\n", 40)      # as SAVE writes it: not text
 put("game.cmd", ALL, 30); put("text.cmd", b"A\nB", 35)
 put("2nd caf\u00e9.txt", "caf\u00e9\n".encode(), 20)
-put(".hidden", b"x"); put("Letter.gdoc", b"{}"); put("desktop.ini", b"x")
+put(".hidden", b"x"); put("Letter.gdoc", b"{}"); put("desktop.ini", b"x"); put("half.bas.1a2b3c4d.partial", b"x")
 os.mkdir(os.path.join(shared, "folder"))
 if hasattr(os, "symlink") and os.name != "nt":
     os.symlink(trsdrive.CONFIG, os.path.join(shared, "key.txt"))
@@ -143,6 +143,11 @@ again = trsdrive.drive(made["DRIVE/CMD"], "10.0.0.5")
 assert len(again) == len(made["DRIVE/CMD"]) == os.path.getsize(os.path.join(source, "DRIVE.CMD"))
 assert b"PC=10.0.0.5\0\0\0\0\0" in again[:256] and trsdrive.drive(again, "192.168.1.23") == made["DRIVE/CMD"]
 assert f"TRSDRIVE {trsdrive.VERSION}\0".encode() in again, "run trs80/build.py: DRIVE.CMD shows another version"
+trsdrive.own_address = lambda: "192.168.1.23"
+for _ in range(2): # the second time there's nothing to do
+    trsdrive.put_drive()
+assert on_pc("DRIVE.CMD") == made["DRIVE/CMD"] and trsdrive.read_config() == {"folder": shared, "programs_address": "192.168.1.23"}
+assert not [name for name in os.listdir(OLD) if name.startswith("DRIVE")]
 if shutil.which("z80asm"):
     subprocess.run([sys.executable, os.path.join(source, "build.py"), "--check"], check=True)
 print("PASS")

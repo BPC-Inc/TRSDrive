@@ -3,6 +3,7 @@
 """TRSDrive: a folder of this computer, such as one in Google Drive, for a TRS-80 with TRS-IO.
 
   python trsdrive.py setup FOLDER    choose the folder (once)
+  python trsdrive.py drive           put DRIVE.CMD in the folder, with the address of this computer filled in
   python trsdrive.py                 run
 
 On the TRS-80, DRIVE.CMD fetches files from the folder and sends files to it. GET.BAS and PUT.BAS do
@@ -43,7 +44,7 @@ import unicodedata
 # It only touches what is right in that folder, and never destroys anything: a file that is replaced
 # goes to the folder OLD in it.
 
-VERSION = "0.17.1" # DRIVE.CMD shows it too, so run trs80/build.py after a change
+VERSION = "0.18.0" # DRIVE.CMD shows it too, so run trs80/build.py after a change
 PORT = 8089
 CONFIG = os.environ.get("TRSDRIVE_CONFIG", os.path.expanduser("~/.trsdrive.json"))
 PAGE, ROW = 11, 58
@@ -55,7 +56,7 @@ OLD = "Replaced"          # the subfolder for files that were replaced
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {port + str(n) for port in ("COM", "LPT") for n in range(10)}
 # Google's own documents, which are only links on a computer, and what else isn't for a TRS-80
 SKIPPED = (".gdoc", ".gsheet", ".gslides", ".gform", ".gdraw", ".gmap", ".gsite", ".tmp", ".ini", ".lnk",
-           "icon\r") # the last is what a Mac calls the picture of a folder
+           ".partial", "icon\r") # what rclone hasn't got all of yet, and what a Mac calls the picture of a folder
 
 
 class Problem(Exception):
@@ -428,9 +429,25 @@ def setup(folder):
           + "\nNow run: python trsdrive.py")
 
 
+def put_drive():
+    """For a computer without the window, which has a button for this."""
+    folder, address = read_config().get("folder"), own_address()
+    if address == "?":
+        sys.exit("This computer isn't connected to a network.")
+    try:
+        for name, data in programs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "trs80"), address).items():
+            Files(folder).put(name, data) # keeps the old one, if there was one
+    except Problem as problem:
+        sys.exit(str(problem))
+    save_config(programs_address=address)
+    print(f"DRIVE.CMD is in {folder}, for {address}")
+
+
 def main():
     if sys.argv[1:2] == ["setup"] and len(sys.argv) == 3:
         return setup(sys.argv[2])
+    if sys.argv[1:] == ["drive"]:
+        return put_drive()
     folder = read_config().get("folder")
     if sys.argv[1:] or not folder:
         sys.exit(__doc__)

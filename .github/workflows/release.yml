@@ -36,8 +36,12 @@ jobs:
     needs: version
     if: needs.version.outputs.new == 'true'
     uses: ./.github/workflows/mac.yml
+  pi:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/pi.yml
   publish:
-    needs: [version, windows, mac]
+    needs: [version, windows, mac, pi]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -60,9 +64,11 @@ jobs:
           | `TRSDrive-Setup.exe` | Windows 10 or 11, 64-bit |
           | `TRSDrive.dmg` | a Mac, Apple silicon or Intel |
           | `TRSDrive-Python.zip` | any of them with Python, if the others are blocked |
+          | `TRSDrive-Pi.zip` | a Raspberry Pi. The readme tells how |
 
           Windows and macOS warn you the first time, as they don't know who made it. The readme tells what to do then.
           `DRIVE.CMD` for the TRS-80 is in the app: choose **Put DRIVE in the folder**.
           END
           gh release create "v$VERSION" files/dist/TRSDrive-Setup.exe files/dist/TRSDrive.dmg files/dist/TRSDrive-Python.zip \
+              files/TRSDrive-Pi.zip \
               --draft="$DRAFT" --target "$GITHUB_SHA" --title "TRSDrive $VERSION" --notes-file notes.md --generate-notes
