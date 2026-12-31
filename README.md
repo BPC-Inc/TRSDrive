@@ -12,6 +12,7 @@ from it and send files to it, without taking out the SD card.
 | `trs80/PUT.BAS` | sends files in BASIC, for what can't run `DRIVE` |
 | `windows/` | on a Windows PC or a Mac in the same home: an app that gives them a folder that Google Drive keeps in sync |
 | `mac/` | what makes a Mac program of it |
+| `pi/` | sets it up on a Raspberry Pi, with or without Google Drive |
 | `trsdrive.py` | what the app runs on. By itself it does the same without a window, on any computer with Python |
 
 The computer is needed because Google wants https, which TRS-IO doesn't have. Any other folder works
@@ -59,11 +60,49 @@ allowed there, and **Block all incoming connections** has to be off.
 With [Python](https://www.python.org/downloads/macos/) from python.org it also runs without step 3: unzip
 `TRSDrive-Python.zip` from the [newest release](../../releases/latest) and type `python3 TRSDrive.pyw` in that folder in Terminal.
 
+## Set it up on a Raspberry Pi
+Then no PC or Mac has to be on. The files are in a folder on the Pi that you can open from Windows, and Google Drive is an
+extra that you can add or leave out. It's made for a Pi Zero 2 W, which only has 2.4 GHz Wi-Fi. Nobody has
+tried it on a real Pi yet, only on Linux test computers.
+
+1. On the PC, write the SD card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Choose your Pi and
+   **Raspberry Pi OS Lite (64-bit)**, under **Raspberry Pi OS (other)**. At **Customisation**, set the hostname to
+   `trsdrive`, make a user and a password, fill in your Wi-Fi, and turn on SSH with a password.
+2. Put the card in the Pi and give it power. The first start takes a few minutes. Then type in a Command Prompt on the PC,
+   with your own user: `ssh steve@trsdrive.local`
+3. Type there:
+   ```
+   curl -LO https://github.com/BPC-Inc/TRSDrive/releases/latest/download/TRSDrive-Pi.zip
+   python3 -m zipfile -e TRSDrive-Pi.zip .
+   bash TRSDrive/pi/setup.sh
+   ```
+   It asks for a password for opening the folder from Windows, and at the end it shows the address of the Pi.
+4. In `DRIVE` on the TRS-80, press A and type that address. If you don't have `DRIVE` there yet, see step 5 for Windows,
+   with the address of the Pi. `GET.BAS` is in `TRSDrive/trs80`.
+5. In File Explorer, open `\\` with the address and `\TRS80`, and drag files into it.
+
+Give the Pi a fixed address in your router. It starts TRSDrive by itself. For a new version, do step 3 again.
+`DRIVE WAIT` has nothing to wait for on a Pi: put the files in the folder and get them with `DRIVE`.
+
+### Google Drive on the Pi
+Google has no Drive program for a Pi, so [rclone](https://rclone.org/drive/) does it, about every 2 minutes. Google wants
+you to make your own key for that, which is free:
+
+1. Follow [rclone's steps](https://rclone.org/drive/#making-your-own-client-id) until you have a client ID and a secret. Don't
+   skip **Publish app**: without it, the sign-in stops working after a week.
+2. On the PC, type `ssh -L 53682:localhost:53682 steve@trsdrive.local`, and there `bash /opt/trsdrive/pi/google.sh`
+3. Paste the ID and the secret, and open the link that it shows in the browser of the PC. The key can get into all of your
+   Google Drive, and stays on the Pi. TRSDrive only uses the folder `TRS80`.
+
+What's replaced or deleted on one side goes to the subfolder `Replaced` on the other. If a file has changed on both, the
+newest wins, and the other one goes there too. A PC with TRSDrive can use the same folder of Google Drive.
+
 ## Set it up without the app
 1. Install [Python](https://www.python.org/downloads/) 3.8 or later.
 2. `python trsdrive.py setup "G:\My Drive\TRS80"`, with your own folder. The app and this share their settings.
 3. `python trsdrive.py`, and leave it running. If Windows asks, allow it on **private** networks.
-4. Change `LOCALHOST` in line 30 of `GET.BAS` to the address that it shows. `DRIVE` asks for it by itself.
+4. Change `LOCALHOST` in line 30 of `GET.BAS` to the address that it shows. `DRIVE` asks for it by itself, or
+   `python trsdrive.py drive` puts a `DRIVE.CMD` in the folder that knows it.
 
 ## DRIVE
 It works with:
@@ -141,17 +180,11 @@ There's no password: everyone on the home network can fetch, add and replace fil
 keep only files for the TRS-80 in it. Callers from outside are refused. Don't forward the port (8089)
 in your router. Subfolders and the rest of Google Drive aren't shared.
 
-## On a Raspberry Pi
-It has no Google Drive program, but [rclone](https://rclone.org/drive/) can do it (not tried yet). After
-`rclone config` and `rclone bisync --resync gdrive:TRS80 /home/pi/TRS80` once, add to `crontab -e`:
-
-```
-@reboot python3 /home/pi/trsdrive/trsdrive.py >/tmp/trsdrive.log 2>&1
-*/5 * * * * rclone bisync gdrive:TRS80 /home/pi/TRS80
-```
-
 ## Build and test
 GitHub also makes `TRSDrive.dmg`, on a Mac, and tries it there. To make it yourself, on a Mac: `bash mac/build.sh`
+
+GitHub sets up `TRSDrive-Pi.zip` on a Linux computer with an ARM processor, like that of a Pi, and uses it there.
+`python windows/zip.py` makes it.
 
 GitHub makes `TRSDrive-Setup.exe` for each change, on Windows, and also installs, uses and removes it there. It's
 under Actions, in the newest run. To make it yourself: `powershell -ExecutionPolicy Bypass -File windows\build.ps1`
@@ -170,6 +203,8 @@ published: the next merge tries again, or run **Release** under Actions by hand.
 | `python tests/zipped.py` | the app with only Python, and whether everything it loads is signed |
 | `python tests/installed.py` | the installer, on a Windows computer to try things on |
 | `python tests/mac.py` | the Mac program, on a Mac to try things on |
+| `python3 tests/test_sync.py` | `pi/sync.sh`, with a folder in place of Google Drive. Needs rclone |
+| `python3 tests/pi.py` | the setup for a Raspberry Pi, on a Linux computer to try things on |
 | `python tests/drive.py` | `DRIVE` under LDOS, NEWDOS/80 and DOSPLUS for the Model I and III, in the same emulator. It tells what it needs |
 | `python tests/ldos.py` | the BASIC programs under LDOS in TRS-IO-Emulator, a version of sdltrs with TRS-IO that isn't public, with or without the app. It tells what it needs |
 
